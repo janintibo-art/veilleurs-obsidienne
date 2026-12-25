@@ -1,4 +1,4 @@
-name: Compiler V3 - Windows, Android et captures
+name: Compiler V4 - Windows, Android et captures
 on:
   push:
     branches: [main]
@@ -98,7 +98,7 @@ jobs:
         if: matrix.target == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Veilleurs_Obsidienne_Windows_v3
+          name: Veilleurs_Obsidienne_Windows_v4
           path: build/windows/
           if-no-files-found: error
       - name: Générer l’APK Android de test
@@ -114,7 +114,7 @@ jobs:
         if: matrix.target == 'Android'
         uses: actions/upload-artifact@v4
         with:
-          name: Veilleurs_Obsidienne_Android_v3
+          name: Veilleurs_Obsidienne_Android_v4
           path: build/android/VeilleursObsidienne.apk
           if-no-files-found: error
 
@@ -140,6 +140,6 @@ jobs:
         if: matrix.target == 'Captures'
         uses: actions/upload-artifact@v4
         with:
-          name: Veilleurs_Obsidienne_Captures_v3
+          name: Veilleurs_Obsidienne_Captures_v4
           path: build/captures/*.png
           if-no-files-found: error
