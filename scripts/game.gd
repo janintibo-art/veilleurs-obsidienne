@@ -11,6 +11,7 @@ const GRAVITY := 22.0
 const SYMBOLS := ["LUNE", "OEIL", "SOLEIL"]
 const SOLUTION := [2, 0, 1]
 const SETTINGS_FILE := "user://settings.cfg"
+const VR_STAGE = preload("res://scripts/vr_stage.gd")
 
 var player: CharacterBody3D
 var figure: Node3D
@@ -75,6 +76,7 @@ var obsidian: StandardMaterial3D
 var teal: StandardMaterial3D
 var wood: StandardMaterial3D
 var rng := RandomNumberGenerator.new()
+var vr_stage: VR_STAGE
 
 func _ready() -> void:
 	rng.seed = 10942
@@ -89,10 +91,32 @@ func _ready() -> void:
 	_apply_quality()
 	_reset_game()
 	_show_menu("menu")
-	if "--self-test" in OS.get_cmdline_user_args():
+	var args := OS.get_cmdline_user_args()
+	if "--self-test" in args:
 		call_deferred("_run_self_test")
-	elif "--capture-screenshots" in OS.get_cmdline_user_args():
+	elif "--vr-self-test" in args:
+		call_deferred("_run_vr_self_test")
+	elif "--capture-screenshots" in args:
 		call_deferred("_capture_screenshots")
+	elif "--capture-vr-preview" in args:
+		call_deferred("_capture_vr_preview")
+	elif OS.has_feature("pcvr") or "--pcvr" in args:
+		_start_pcvr(false)
+
+func _start_pcvr(preview: bool = false) -> bool:
+	vr_stage = VR_STAGE.new()
+	vr_stage.name = "PCVR"
+	add_child(vr_stage)
+	if not vr_stage.setup(self, preview):
+		vr_stage.queue_free()
+		vr_stage = null
+		subtitle_label.text = "OpenXR indisponible. Connecte le casque puis relance cet EXE.\nTu peux jouer sur écran avec ce mode de secours."
+		return false
+	# Canvas controls remain the game's state source, but VR has its own
+	# world-space menu/HUD. The flat and Android builds remain unchanged.
+	hud.hide()
+	touch_layer.hide()
+	return true
 
 func _setup_input() -> void:
 	_bind("move_left", [KEY_A, KEY_Q, KEY_LEFT], JOY_BUTTON_DPAD_LEFT)
@@ -857,22 +881,31 @@ func _physics_process(delta: float) -> void:
 		crystal.position.y = 1.57+sin(elapsed*2.2)*0.13
 	for i in range(torch_lights.size()):
 		torch_lights[i].light_energy = 1.2+sin(elapsed*4.3+i*1.4)*0.16
-	if state == "pause" and Input.is_action_just_pressed("pause_game"):
+	var xr_input := {"move":0.0, "jump":false, "interact":false, "echo":false, "pause":false}
+	if is_instance_valid(vr_stage):
+		xr_input = vr_stage.poll_input()
+	if state == "pause" and (Input.is_action_just_pressed("pause_game") or xr_input["pause"] or xr_input["jump"]):
 		_start_game()
 		return
 	if state != "playing":
+		if is_instance_valid(vr_stage):
+			if xr_input["jump"]:
+				_continue_game()
+			elif state == "pause" and xr_input["interact"]:
+				_reset_game()
+				_start_game()
 		return
 	time_alive += delta
-	if Input.is_action_just_pressed("pause_game"):
+	if Input.is_action_just_pressed("pause_game") or xr_input["pause"]:
 		_show_menu("pause")
 		return
-	var move := Input.get_axis("move_left","move_right")
+	var move := Input.get_axis("move_left","move_right") + float(xr_input["move"])
 	if touch_held["left"]: move -= 1.0
 	if touch_held["right"]: move += 1.0
 	move = clampf(move,-1,1)
-	var jump := Input.is_action_just_pressed("jump") or touch_jump
-	var act := Input.is_action_just_pressed("interact") or touch_action
-	var echo := Input.is_action_just_pressed("echo") or touch_echo
+	var jump := Input.is_action_just_pressed("jump") or touch_jump or bool(xr_input["jump"])
+	var act := Input.is_action_just_pressed("interact") or touch_action or bool(xr_input["interact"])
+	var echo := Input.is_action_just_pressed("echo") or touch_echo or bool(xr_input["echo"])
 	touch_jump = false
 	touch_action = false
 	touch_echo = false
@@ -1037,3 +1070,93 @@ func _capture_frame(folder: String, filename: String) -> bool:
 		return false
 	print("CAPTURE_OK: %s (%dx%d)" % [path,rendered.get_width(),rendered.get_height()])
 	return true
+
+# No OpenXR hardware is available in CI. Verify the shared logic of the
+# PCVR mode and the official Touch action map without claiming a headset test.
+func _run_vr_self_test() -> void:
+	assert(_start_pcvr(true))
+	assert(is_instance_valid(vr_stage) and vr_stage.preview)
+	assert(vr_stage.view_camera.current and not hud.visible)
+	assert(vr_stage.board_mission.text.contains("signal"))
+	var map := load("res://openxr_action_map.tres") as OpenXRActionMap
+	assert(map != null)
+	var set_with_actions := map.find_action_set("godot")
+	assert(set_with_actions != null)
+	var names: Array[String] = []
+	for a in set_with_actions.actions:
+		names.append(a.resource_name)
+	for n in ["primary","ax_button","by_button","trigger","grip_pose","primary_click"]:
+		assert(n in names)
+	var touch_found := false
+	for profile in map.interaction_profiles:
+		if profile.interaction_profile_path == "/interaction_profiles/oculus/touch_controller":
+			var paths: Array[String] = []
+			for binding in profile.bindings:
+				paths.append(binding.binding_path)
+			assert("/user/hand/left/input/thumbstick" in paths)
+			assert("/user/hand/right/input/a/click" in paths)
+			assert("/user/hand/left/input/x/click" in paths)
+			assert("/user/hand/left/input/y/click" in paths)
+			assert("/user/hand/right/input/b/click" in paths)
+			touch_found = true
+	assert(touch_found)
+	# Exercise the fade/snap calculation without moving a real headset.
+	var before := vr_stage.origin.position.x
+	vr_stage._request_snap(before+5.0)
+	vr_stage._advance_snap(0.10)
+	assert(is_equal_approx(vr_stage.origin.position.x,before))
+	vr_stage._advance_snap(0.10)
+	assert(is_equal_approx(vr_stage.origin.position.x,before+5.0))
+	vr_stage._advance_snap(0.20)
+	assert(not vr_stage.fade_mesh.visible and vr_stage.snap_elapsed < 0.0)
+	_start_game()
+	vr_stage._update_board()
+	assert(vr_stage.board_mission.text.contains("relique"))
+	_show_menu("pause")
+	vr_stage._update_board()
+	assert(vr_stage.board_mission.text == "PAUSE")
+	print("VR_SELF_TEST_OK: aperçu, actions OpenXR Touch, HUD, pause et recentrage par fondu. Casque non testé.")
+	get_tree().quit()
+
+func _capture_vr_preview() -> void:
+	if DisplayServer.get_name() == "headless":
+		push_error("CAPTURE_ERROR: aperçu VR exige un moteur graphique")
+		get_tree().quit(1)
+		return
+	var output := ProjectSettings.globalize_path("user://captures")
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--capture-dir="):
+			output = arg.trim_prefix("--capture-dir=")
+	if DirAccess.make_dir_recursive_absolute(output) != OK:
+		get_tree().quit(1)
+		return
+	set_physics_process(false)
+	if not _start_pcvr(true):
+		get_tree().quit(1)
+		return
+	var count := 0
+	_start_game()
+	_capture_position(1.6)
+	_context()
+	vr_stage.place_preview(1.6)
+	if await _capture_frame(output, "07_pcvr_autel_apercu.png"): count += 1
+	_capture_position(2.5)
+	_interact()
+	_capture_position(14.45)
+	_echo()
+	_context()
+	vr_stage.place_preview(14.45)
+	if await _capture_frame(output, "08_pcvr_steles_apercu.png"): count += 1
+	for symbol in SOLUTION:
+		_activate_rune(symbol)
+	bridge.position.y = 0.0
+	_update_hud()
+	_capture_position(39.1)
+	_interact()
+	gate.position.y = 4.7
+	_capture_position(43.2)
+	_context()
+	vr_stage.place_preview(43.2)
+	if await _capture_frame(output, "09_pcvr_observatoire_apercu.png"): count += 1
+	print("VR_PREVIEWS_SAVED: %d/3" % count)
+	get_tree().quit(0 if count == 3 else 1)

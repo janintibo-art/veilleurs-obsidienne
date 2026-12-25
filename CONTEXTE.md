@@ -51,3 +51,12 @@ du décor. Limiter l’usage pour conserver l’enquête et la réflexion.
 - Il faut distinguer la qualité visuelle cible (future) du prototype procédural
   actuellement livré, qui n’a pas encore de personnage réaliste ni de textures
   photographiques.
+
+## V5 - Cible plateforme ajoutée
+PC VR Quest 3 via un EXE OpenXR indépendant. Garder la plateforme
+cinématique 2,5D et permettre un point de vue stéréoscopique et libre à
+l'intérieur d'une galerie de visite. Commandes Touch, HUD en 3D et
+repositionnement confortable avec fondu. Le rendu et le confort doivent être
+testés en vrai casque avant de développer des mécaniques gestuelles.
+Les prochaines versions amélioreront modèles 3D, textures, animation et
+architecture, avec captures réelles depuis le moteur à chaque modification.

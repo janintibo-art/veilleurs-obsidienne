@@ -82,3 +82,50 @@ avec affichage graphique actif) :
 Les photos de cette livraison sont dans `captures/v3/` (ignorées par Git pour
 garder les mises à jour du dépôt légères). L'artifact GitHub fournit les images
 à chaque nouvelle compilation.
+
+## Version V5 : PC VR (OpenXR)
+
+La version PC VR est un EXE Windows x64 séparé. Elle utilise le rendu Mobile
+de Godot pour les deux yeux, le suivi 6DoF OpenXR et l'action map officielle
+de Godot (dont les manettes Meta Touch). La carte du jeu reste la même,
+présentée comme un diorama 3D grandeur nature dans une galerie. C'est une
+première version VR, pas encore un jeu en vue subjective.
+
+### Sur le Quest 3
+1. Sur le PC, connecter le casque par Quest Link/Air Link (ou un runtime
+   OpenXR PC compatible, correctement sélectionné comme runtime actif).
+2. Depuis GitHub Actions, récupérer l'artifact **Veilleurs_Obsidienne_PC_VR_v5**,
+   le décompresser dans un répertoire Windows.
+3. Avec la session PC VR déjà active, lancer **VeilleursObsidienne_PC_VR.exe**.
+4. Appuyer sur A sur la manette droite pour commencer. Recentrer au besoin avec
+   le clic du stick droit. En l’absence de runtime OpenXR, un message explique
+   le problème et le jeu peut rester en mode écran de secours si le moteur
+   graphique a pu démarrer.
+
+### Commandes Quest Touch
+- Stick gauche : déplacement d'Inès.
+- A (droite) : sauter / démarrer / reprendre.
+- X (gauche) ou gâchette : interagir.
+- Y (gauche) : écho.
+- B (droite) : pause.
+- Clic stick droit : recentrer le casque.
+- La caméra ne tourne pas automatiquement. La galerie se replace par paliers
+  avec un bref fondu noir, afin de limiter les déplacements artificiels
+  continus. Rester assis ou debout dans une zone libre adaptée au casque.
+
+Le mode VR utilise un panneau de suivi en 3D et désactive des effets écran
+non adaptés à la stéréoscopie. Il partage la progression et les énigmes du
+jeu, mais les sauvegardes de progression ne sont pas encore implémentées.
+Aucun abonnement ni service tiers payant n'est nécessaire au jeu.
+
+### Validation
+- Tests automatiques de logique et des réglages OpenXR dans le paquet exporté.
+- Vérification des correspondances Quest Touch dans l'action map.
+- Les captures 07 à 09 sont de **vrais rendus Godot en perspective mono** du
+  décor et du panneau prévus pour la VR ; ce ne sont pas des images prises
+  dans un casque. La stéréoscopie, le suivi réel, les manettes et la fluidité
+  doivent être validés sur le Quest 3 relié au PC.
+- Objectif de test sur RTX 4070 : fluidité stable adaptée au taux de
+  rafraîchissement du casque (72/90 Hz selon configuration), pas de promesse
+  de performance avant mesure.
+- Documentation Godot : https://docs.godotengine.org/en/stable/tutorials/xr/setting_up_xr.html

@@ -1,4 +1,4 @@
-name: Compiler V4 - Windows, Android et captures
+name: Compiler V5 - Windows, Android, PC VR et captures
 on:
   push:
     branches: [main]
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [Windows, Android, Captures]
+        target: [Windows, Android, PCVR, Captures]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -85,7 +85,9 @@ jobs:
           godot --headless --editor --import --path . --quit 2>&1 | tee /tmp/import.log
           godot --headless --rendering-method gl_compatibility --path . --quit-after 600 -- --self-test 2>&1 | tee /tmp/scenario.log
           grep -q "SELF_TEST_OK" /tmp/scenario.log
-          if grep -Eq 'SCRIPT ERROR|Parse Error' /tmp/import.log /tmp/scenario.log; then exit 1; fi
+          godot --headless --rendering-method gl_compatibility --path . --quit-after 600 -- --vr-self-test 2>&1 | tee /tmp/vrtest.log
+          grep -q "VR_SELF_TEST_OK" /tmp/vrtest.log
+          if grep -Eq 'SCRIPT ERROR|Parse Error' /tmp/import.log /tmp/scenario.log /tmp/vrtest.log; then exit 1; fi
       - name: Générer l’EXE Windows
         if: matrix.target == 'Windows'
         shell: bash
@@ -98,7 +100,7 @@ jobs:
         if: matrix.target == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Veilleurs_Obsidienne_Windows_v4
+          name: Veilleurs_Obsidienne_Windows_v5
           path: build/windows/
           if-no-files-found: error
       - name: Générer l’APK Android de test
@@ -114,8 +116,24 @@ jobs:
         if: matrix.target == 'Android'
         uses: actions/upload-artifact@v4
         with:
-          name: Veilleurs_Obsidienne_Android_v4
+          name: Veilleurs_Obsidienne_Android_v5
           path: build/android/VeilleursObsidienne.apk
+          if-no-files-found: error
+
+      - name: Générer l’EXE PC VR OpenXR
+        if: matrix.target == 'PCVR'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/pcvr
+          godot --headless --path . --export-release "PC VR" build/pcvr/VeilleursObsidienne_PC_VR.exe 2>&1 | tee /tmp/pcvr.log
+          test -s build/pcvr/VeilleursObsidienne_PC_VR.exe
+      - name: PC VR - EXE OpenXR
+        if: matrix.target == 'PCVR'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Veilleurs_Obsidienne_PC_VR_v5
+          path: build/pcvr/
           if-no-files-found: error
 
       - name: Installer l’affichage virtuel
@@ -135,11 +153,13 @@ jobs:
           mkdir -p build/captures
           timeout 180 xvfb-run -a -s "-screen 0 1920x1080x24" env LIBGL_ALWAYS_SOFTWARE=1 godot --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1920x1080 -- --capture-screenshots "--capture-dir=$PWD/build/captures" 2>&1 | tee /tmp/screenshots.log
           grep -q "SCREENSHOTS_SAVED: 6/6" /tmp/screenshots.log
-          test "$(find build/captures -maxdepth 1 -name '*.png' -size +0c | wc -l)" -eq 6
+          timeout 180 xvfb-run -a -s "-screen 0 1920x1080x24" env LIBGL_ALWAYS_SOFTWARE=1 godot --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1920x1080 -- --capture-vr-preview "--capture-dir=$PWD/build/captures" 2>&1 | tee /tmp/vrpreviews.log
+          grep -q "VR_PREVIEWS_SAVED: 3/3" /tmp/vrpreviews.log
+          test "$(find build/captures -maxdepth 1 -name '*.png' -size +0c | wc -l)" -eq 9
       - name: Captures PNG Full HD
         if: matrix.target == 'Captures'
         uses: actions/upload-artifact@v4
         with:
-          name: Veilleurs_Obsidienne_Captures_v4
+          name: Veilleurs_Obsidienne_Captures_v5
           path: build/captures/*.png
           if-no-files-found: error
