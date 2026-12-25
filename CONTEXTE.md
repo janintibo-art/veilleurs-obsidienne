@@ -1,0 +1,53 @@
+# Direction de développement
+
+## Identité
+Les Veilleurs d’Obsidienne : aventure archéologique, anticipation, mystère.
+Le jeu est original. Les inspirations sont les genres du jeu d’aventure,
+de l’exploration cinématique et de la plateforme : pas de reprise de personnages,
+de niveaux ou d’éléments d’identité de franchises existantes.
+
+## Intentions
+- Récit à suspense, aucun guidage excessif.
+- Énigmes logiques qui font partie du décor et de l’histoire.
+- Déplacements lisibles et physiques : élan maîtrisé, sauts, puis escalade,
+  suspension, glissade, franchissement et interactions contextuelles.
+- Grands décors 3D vus principalement de profil : cadrages cinématiques,
+  perspective, matières détaillées, profondeur, lumière et ambiance.
+- PC : objectif 4K native sur RTX 4070, choix de qualité, manette et clavier.
+- Android : objectif 30–60 images/s selon qualité et matériel ; contrôles larges,
+  rendu portable, test réel sur le Samsung du développeur.
+
+## Histoire proposée
+1. Le temple du signal : première relique et voix du futur.
+2. La cité renversée : jouer sur les mécanismes et l’orientation du décor.
+3. Le marché des heures : déduire des indices à partir d’échos contradictoires.
+4. La forêt mécanique : circuits, déplacements sur des structures mobiles.
+5. Le musée de l’impossible : une réalité effacée, décisions de parcours.
+6. L’observatoire des veilleurs : résoudre le paradoxe, découvrir qui a envoyé la voix.
+
+## Fonction centrale : écho
+La relique révèle une trace d’une action passée ou à venir dans une pièce.
+En V1 elle donne une séquence de stèles. Ensuite, prévoir des silhouettes
+de mémoire superposées, des passages cachés et des modifications temporaires
+du décor. Limiter l’usage pour conserver l’enquête et la réflexion.
+
+## Étapes envisagées
+- V1 : base technique et parcours complet en miniature (trois stèles, pièges).
+- V2 : remplacer le personnage géométrique par un personnage original animé
+  (modèle, rig, course, saut, réception et accrochage), mettre en place modèles
+  et matériaux haute résolution du temple, soigner le cadrage graphique,
+  ajouter son ambiant original et bruitages détaillés.
+- V3 : déplacement avancé, collisions solides, système de dialogues et journal
+  des indices, mécanique d’écho visible en 3D.
+- V4 : premier chapitre long et travaillable, contrôle des performances PC et
+  Android, réglages d’accessibilité (taille tactile, remappage).
+- V5+ : chapitres variés, écriture, sauvegarde durable, tests et optimisation.
+
+## Critères avant diffusion
+- Aucun blocage de progression, points de reprise testés.
+- Sauts et contrôles tactiles fiables.
+- Retours visuels des mécanismes explicites.
+- Profilage 1080p/1440p/4K sur PC et téléphone en paysage.
+- Il faut distinguer la qualité visuelle cible (future) du prototype procédural
+  actuellement livré, qui n’a pas encore de personnage réaliste ni de textures
+  photographiques.
