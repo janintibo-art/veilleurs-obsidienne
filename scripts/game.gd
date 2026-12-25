@@ -91,6 +91,8 @@ func _ready() -> void:
 	_show_menu("menu")
 	if "--self-test" in OS.get_cmdline_user_args():
 		call_deferred("_run_self_test")
+	elif "--capture-screenshots" in OS.get_cmdline_user_args():
+		call_deferred("_capture_screenshots")
 
 func _setup_input() -> void:
 	_bind("move_left", [KEY_A, KEY_Q, KEY_LEFT], JOY_BUTTON_DPAD_LEFT)
@@ -163,34 +165,34 @@ func _make_materials() -> void:
 	obsidian = _material(Color("#243138"), 0.25, 0.45)
 	teal = _material(Color("#226d72"), 0.4, 0.44)
 	wood = _material(Color("#503d2c"), 0.86)
-	shine = _material(Color("#f4bc67"), 0.3, 0.2, Color("#f9a943"), 2.1)
-	glyph_active = _material(Color("#8bf4d1"), 0.28, 0.3, Color("#5affc7"), 2.5)
+	shine = _material(Color("#f4bc67"), 0.3, 0.2, Color("#f9a943"), 1.25)
+	glyph_active = _material(Color("#8bf4d1"), 0.28, 0.3, Color("#5affc7"), 1.25)
 
 func _make_environment() -> void:
 	environment = WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("#19292c")
+	env.background_color = Color("#111c23")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#94b3aa")
-	env.ambient_light_energy = 0.72
+	env.ambient_light_color = Color("#a3b2bb")
+	env.ambient_light_energy = 0.35
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = 0.95
 	env.fog_enabled = true
-	env.fog_light_color = Color("#627f76")
-	env.fog_density = 0.014
+	env.fog_light_color = Color("#344551")
+	env.fog_density = 0.008
 	environment.environment = env
 	add_child(environment)
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-35, -34, -12)
 	sun.light_color = Color("#ffdeae")
-	sun.light_energy = 1.1
+	sun.light_energy = 0.72
 	sun.shadow_enabled = true
 	add_child(sun)
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-25, 155, 15)
 	fill.light_color = Color("#76c9ce")
-	fill.light_energy = 0.48
+	fill.light_energy = 0.28
 	add_child(fill)
 
 func _box(parent: Node3D, loc: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
@@ -269,8 +271,8 @@ func _platform(x1: float, x2: float, top: float = 0.0, depth: float = 4.4) -> vo
 		_box(self, Vector3(x, top-0.35, 2.22), Vector3(tile_width-0.06, 0.19, 0.15), brass)
 	for i in range(int(width/1.8)):
 		var x := x1+0.8+i*1.8
-		_box(self, Vector3(x, top-1.6, 1.8), Vector3(1.0, 1.4, 0.8), stone)
-		_box(self, Vector3(x, top-2.36, 1.8), Vector3(1.2, 0.18, 1.0), stone_dark)
+		_box(self, Vector3(x, top-1.6, 2.28), Vector3(1.0, 1.4, 0.55), stone)
+		_box(self, Vector3(x, top-2.36, 2.28), Vector3(1.2, 0.18, 0.75), stone_dark)
 
 func _column(x: float, z: float, h: float, parent: Node3D = self) -> void:
 	_box(parent, Vector3(x,0.13,z), Vector3(1.38,0.26,1.4), stone_dark)
@@ -289,7 +291,7 @@ func _torch(x: float, z: float, height: float) -> void:
 	var l := OmniLight3D.new()
 	l.position = Vector3(x,height+0.35,z+0.3)
 	l.light_color = Color("#ffbb65")
-	l.light_energy = 1.9
+	l.light_energy = 1.2
 	l.omni_range = 5.8
 	add_child(l)
 	torch_lights.append(l)
@@ -340,6 +342,9 @@ func _make_level() -> void:
 	_platform(28, 48)
 	_platform(5.2, 7.7, 0.95, 2.9)
 	# Deep canyon and far masonry layers.
+	# A deep continuous rock backdrop closes accidental gaps between blocks,
+	# without changing playable collisions.
+	_box(self,Vector3(20,1.9,-12.1),Vector3(73,14,1.2),stone_dark)
 	_box(self,Vector3(20,-4.8,-7),Vector3(65,0.3,22),stone_dark)
 	for i in range(24):
 		var x := -12.0+i*3.1
@@ -415,7 +420,7 @@ func _make_level() -> void:
 	for j in range(7):
 		_box(gate,Vector3(0,0.25+j*0.5,0),Vector3(0.32,0.43,3.22),obsidian)
 		_box(gate,Vector3(0.19,0.25+j*0.5,0),Vector3(0.07,0.1,3.18),brass)
-	_label3d("OBSERVATOIRE",Vector3(42.4,4.4,-1.5),Color("#f6d29a"),42)
+	_label3d("OBSERVATOIRE",Vector3(45.1,4.18,0.65),Color("#f6d29a"),38)
 	_box(self,Vector3(39.1,0.6,-1.5),Vector3(0.98,1.2,0.9),stone_dark)
 	_rune(self,Vector3(39.1,1.01,-1.01),2,shine,0.35)
 	# Central observatory sculpture beyond gate.
@@ -851,7 +856,7 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(crystal):
 		crystal.position.y = 1.57+sin(elapsed*2.2)*0.13
 	for i in range(torch_lights.size()):
-		torch_lights[i].light_energy = 1.8+sin(elapsed*4.3+i*1.4)*0.16
+		torch_lights[i].light_energy = 1.2+sin(elapsed*4.3+i*1.4)*0.16
 	if state == "pause" and Input.is_action_just_pressed("pause_game"):
 		_start_game()
 		return
@@ -953,3 +958,82 @@ func _run_self_test() -> void:
 	assert(not completed and not bridge_open and not crystal_found)
 	print("SELF_TEST_OK: sol, mouvement, saut tactile, relique, echo, mauvais ordre, séquence, collision passerelle, porte, fin, reset")
 	get_tree().quit()
+
+# Capture the actual render from the viewport, at representative points in the
+# normal level. This is a staged screenshot tour, not simulated art or a
+# prerecorded overlay. No resources or gameplay rules are changed.
+func _capture_screenshots() -> void:
+	if DisplayServer.get_name() == "headless":
+		push_error("CAPTURE_ERROR: un moteur graphique est requis")
+		get_tree().quit(1)
+		return
+	var output := ProjectSettings.globalize_path("user://captures")
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--capture-dir="):
+			output = arg.trim_prefix("--capture-dir=")
+	var mkdir_result := DirAccess.make_dir_recursive_absolute(output)
+	if mkdir_result != OK:
+		push_error("CAPTURE_ERROR: dossier inaccessible: " + output)
+		get_tree().quit(1)
+		return
+	set_physics_process(false)
+	touch_enabled = false
+	quality = 2
+	_apply_quality()
+	_refresh_settings()
+	var count := 0
+	if await _capture_frame(output, "01_menu.png"): count += 1
+	_start_game()
+	_capture_position(1.6)
+	_context()
+	if await _capture_frame(output, "02_autel.png"): count += 1
+	_capture_position(2.5)
+	_interact()
+	_capture_position(14.45)
+	_echo()
+	_context()
+	if await _capture_frame(output, "03_steles_et_echo.png"): count += 1
+	for symbol in SOLUTION:
+		_activate_rune(symbol)
+	bridge.position.y = 0.0
+	_update_hud()
+	_capture_position(23.3)
+	_context()
+	if await _capture_frame(output, "04_passerelle.png"): count += 1
+	_capture_position(30.7)
+	for hazard in hazards:
+		hazard.position.y = 0.03
+	_context()
+	if await _capture_frame(output, "05_pieges.png"): count += 1
+	_capture_position(39.1)
+	_interact()
+	gate.position.y = 4.7
+	_capture_position(43.2)
+	_context()
+	if await _capture_frame(output, "06_observatoire.png"): count += 1
+	print("SCREENSHOTS_SAVED: %d/6" % count)
+	get_tree().quit(0 if count == 6 else 1)
+
+func _capture_position(x: float, y: float = 0.08) -> void:
+	player.position = Vector3(x,y,0)
+	player.velocity = Vector3.ZERO
+	figure.rotation.y = PI/2
+	camera.position.x = clampf(x+1.9,-3.3,44.0)
+	camera.position.y = 3.65 + maxf(y,0)*0.25
+
+func _capture_frame(folder: String, filename: String) -> bool:
+	# Two completed frames ensure transform and CanvasLayer changes are drawn.
+	for frame in range(2):
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+	var rendered := get_viewport().get_texture().get_image()
+	if rendered.is_empty():
+		push_error("CAPTURE_ERROR: image vide")
+		return false
+	var path := folder.path_join(filename)
+	var result := rendered.save_png(path)
+	if result != OK:
+		push_error("CAPTURE_ERROR: " + path)
+		return false
+	print("CAPTURE_OK: %s (%dx%d)" % [path,rendered.get_width(),rendered.get_height()])
+	return true

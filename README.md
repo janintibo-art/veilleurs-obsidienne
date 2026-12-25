@@ -63,3 +63,22 @@ la bonne séquence, la collision de la passerelle, l’ouverture de la porte, la
 Les tests visuels, tactiles réels, la fluidité et les exports définitifs demandent
 les runners GitHub puis les appareils cibles. Le projet reste volontairement
 sans musique ni effets audio en V1.
+
+## Captures réelles à chaque version (V3)
+
+Le troisième job GitHub Actions, **Compiler Captures**, lance le vrai moteur
+graphique Godot avec un écran virtuel et un rendu logiciel OpenGL. Il enregistre
+six PNG Full HD (1920 × 1080) de scènes effectivement rendues : menu, autel,
+stèles et écho, passerelle, pièges, observatoire. L'artifact de captures est
+indépendant des exports Windows et Android. Les poses sont mises en scène
+automatiquement dans le niveau jouable ; ce ne sont ni des concepts ni des
+images générées. La capture révèle l'état du prototype, pas le rendu Ultra
+Forward+ d'une RTX 4070.
+
+Pour reproduire les captures sur un PC avec Godot (depuis la racine du projet,
+avec affichage graphique actif) :
+`godot --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1920x1080 -- --capture-screenshots --capture-dir=/chemin/absolu/captures`
+
+Les photos de cette livraison sont dans `captures/v3/` (ignorées par Git pour
+garder les mises à jour du dépôt légères). L'artifact GitHub fournit les images
+à chaque nouvelle compilation.
