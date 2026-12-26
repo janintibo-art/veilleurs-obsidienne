@@ -1,4 +1,4 @@
-name: Compiler V10 - Windows, Android, PC VR et captures
+name: Compiler V11 - Windows, Android, PC VR et captures
 on:
   push:
     branches: [main]
@@ -86,6 +86,7 @@ jobs:
           godot --headless --rendering-method gl_compatibility --path . --max-fps 60 --quit-after 3500 -- --self-test 2>&1 | tee /tmp/scenario.log
           grep -q "SELF_TEST_OK" /tmp/scenario.log
           grep -q "ART_SELF_TEST_OK" /tmp/scenario.log
+          grep -q "INES_RIG_OK" /tmp/scenario.log
           godot --headless --rendering-method gl_compatibility --path . --quit-after 600 -- --vr-self-test 2>&1 | tee /tmp/vrtest.log
           grep -q "VR_SELF_TEST_OK" /tmp/vrtest.log
           godot --headless --rendering-method gl_compatibility --path . --max-fps 60 --quit-after 1000 -- --save-self-test 2>&1 | tee /tmp/savetest.log
@@ -103,7 +104,7 @@ jobs:
         if: matrix.target == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Veilleurs_Obsidienne_Windows_v10
+          name: Veilleurs_Obsidienne_Windows_v11
           path: build/windows/
           if-no-files-found: error
       - name: Générer l’APK Android de test
@@ -119,7 +120,7 @@ jobs:
         if: matrix.target == 'Android'
         uses: actions/upload-artifact@v4
         with:
-          name: Veilleurs_Obsidienne_Android_v10
+          name: Veilleurs_Obsidienne_Android_v11
           path: build/android/VeilleursObsidienne.apk
           if-no-files-found: error
 
@@ -135,7 +136,7 @@ jobs:
         if: matrix.target == 'PCVR'
         uses: actions/upload-artifact@v4
         with:
-          name: Veilleurs_Obsidienne_PC_VR_v10
+          name: Veilleurs_Obsidienne_PC_VR_v11
           path: build/pcvr/
           if-no-files-found: error
 
@@ -155,14 +156,14 @@ jobs:
           set -euo pipefail
           mkdir -p build/captures
           timeout 240 xvfb-run -a -s "-screen 0 1920x1080x24" env LIBGL_ALWAYS_SOFTWARE=1 godot --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1920x1080 -- --capture-screenshots "--capture-dir=$PWD/build/captures" 2>&1 | tee /tmp/screenshots.log
-          grep -q "SCREENSHOTS_SAVED: 15/15" /tmp/screenshots.log
+          grep -q "SCREENSHOTS_SAVED: 19/19" /tmp/screenshots.log
           timeout 240 xvfb-run -a -s "-screen 0 1920x1080x24" env LIBGL_ALWAYS_SOFTWARE=1 godot --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1920x1080 -- --capture-vr-preview "--capture-dir=$PWD/build/captures" 2>&1 | tee /tmp/vrpreviews.log
           grep -q "VR_PREVIEWS_SAVED: 7/7" /tmp/vrpreviews.log
-          test "$(find build/captures -maxdepth 1 -name '*.png' -size +0c | wc -l)" -eq 22
+          test "$(find build/captures -maxdepth 1 -name '*.png' -size +0c | wc -l)" -eq 26
       - name: Captures PNG Full HD
         if: matrix.target == 'Captures'
         uses: actions/upload-artifact@v4
         with:
-          name: Veilleurs_Obsidienne_Captures_v10
+          name: Veilleurs_Obsidienne_Captures_v11
           path: build/captures/*.png
           if-no-files-found: error

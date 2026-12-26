@@ -1430,6 +1430,7 @@ func _context() -> void:
 		context_label.text = "" if not crystal_found else ("ÉCHO / R — Interroger la relique" if not bridge_open else "")
 
 func _interact() -> void:
+	if state=="playing" and traversal=="free" and player.is_on_floor(): character_visual.gesture()
 	if weight_attached:
 		weight_attached = false
 	elif not weight_locked and bridge_open and absf(player.position.x-counterweight.position.x) < 0.98 and player.is_on_floor() and player.position.y<0.24:
@@ -1832,6 +1833,21 @@ func _run_self_test() -> void:
 	_start_game()
 	assert(state == "playing")
 	assert(character_visual.valid_rig)
+	var rig := character_visual.skeleton
+	assert(rig.get_bone_count()>=16)
+	var weighted_meshes := 0
+	for node in character_visual.model.find_children("*","MeshInstance3D",true,false):
+		if node.skin!=null: weighted_meshes+=1
+	assert(weighted_meshes>=12)
+	var original_bone := rig.get_bone_pose_rotation(rig.find_bone("Shin_L"))
+	var planted := character_visual._solve_leg(0.23,0.179,-0.028)
+	assert(planted.y>0.0 and planted.y<PI)
+	assert(is_finite(planted.x) and is_finite(planted.z))
+	character_visual.hang_pose(0.0)
+	assert(rig.get_bone_pose_rotation(rig.find_bone("Shoulder_L")).angle_to(Quaternion.IDENTITY)>1.5)
+	character_visual.capture_pose(false)
+	assert(rig.get_bone_pose_rotation(rig.find_bone("Shin_L")).angle_to(original_bone)<0.2)
+	print("INES_RIG_OK: %d os, %d surfaces pondérées, cinématique de jambe et poses réelles" % [rig.get_bone_count(),weighted_meshes])
 	# Let the capsule settle, verify floor, movement, and a real physics jump.
 	for frame in range(12): await get_tree().physics_frame
 	assert(player.is_on_floor())
@@ -2101,6 +2117,12 @@ func _capture_screenshots() -> void:
 	_apply_quality()
 	_refresh_settings()
 	var count := 0
+	if "--character-only" in OS.get_cmdline_user_args():
+		_start_game()
+		count = await _capture_character_images(output)
+		print("CHARACTER_CAPTURES_SAVED: %d/5" % count)
+		get_tree().quit(0 if count==5 else 1)
+		return
 	if await _capture_frame(output, "01_menu.png"): count += 1
 	_start_game()
 	_capture_position(1.6)
@@ -2207,20 +2229,50 @@ func _capture_screenshots() -> void:
 	camera.fov=39.0
 	_context()
 	if await _capture_frame(output,"21_archive.png"): count += 1
-	# Real in-engine portrait, same GLB used while playing.
-	_capture_position(0.8)
+	count += await _capture_character_images(output)
+	print("SCREENSHOTS_SAVED: %d/19" % count)
+	get_tree().quit(0 if count == 19 else 1)
+
+func _capture_character_images(output: String) -> int:
+	# Render the actual skinned GLB and pose controller, not concept art.
+	var count := 0
+	_capture_position(0.8,-0.049)
 	hud.hide()
-	figure.rotation.y = 0.64
+	figure.rotation.y=0.64
 	character_visual.capture_pose(false)
-	camera.position = Vector3(1.2,1.18,3.55)
-	camera.rotation_degrees = Vector3(-3.0,0,0)
-	camera.fov = 36.0
+	camera.position=Vector3(1.2,1.18,3.55)
+	camera.rotation_degrees=Vector3(-3.0,0,0)
+	camera.fov=36.0
 	crystal.show()
 	for child in get_children():
-		if child is Label3D and child.text == "RELIQUE": child.hide()
-	if await _capture_frame(output,"10_ines_detail.png"): count += 1
-	print("SCREENSHOTS_SAVED: %d/15" % count)
-	get_tree().quit(0 if count == 15 else 1)
+		if child is Label3D and child.text=="RELIQUE": child.hide()
+	if await _capture_frame(output,"10_ines_detail.png"): count+=1
+	# Face and fabric detail, same level lighting.
+	camera.position=Vector3(0.94,1.60,1.35)
+	camera.rotation_degrees=Vector3(-2,0,0)
+	camera.fov=35.0
+	figure.rotation.y=0.33
+	if await _capture_frame(output,"23_ines_visage.png"): count+=1
+	_capture_position(0.9,-0.049)
+	figure.rotation.y=PI*0.39
+	character_visual.capture_pose(true)
+	camera.position=Vector3(1.0,1.13,3.3)
+	camera.rotation_degrees=Vector3(-2.0,0,0)
+	camera.fov=40.0
+	if await _capture_frame(output,"24_ines_course.png"): count+=1
+	_capture_position(0.9,0.82)
+	figure.rotation.y=PI*0.39
+	for frame in range(8): character_visual.animate(4.0,6.1,false,1.0/60.0)
+	camera.position=Vector3(1.1,1.93,3.4)
+	camera.fov=41.0
+	if await _capture_frame(output,"25_ines_saut.png"): count+=1
+	_begin_hang(ledges[0])
+	camera.position=Vector3(4.91,1.65,4.0)
+	camera.rotation_degrees=Vector3(-2.0,0,0)
+	camera.fov=41.0
+	if await _capture_frame(output,"26_ines_accrochage.png"): count+=1
+	_clear_traversal()
+	return count
 
 func _capture_position(x: float, y: float = 0.08) -> void:
 	player.position = Vector3(x,y,0)

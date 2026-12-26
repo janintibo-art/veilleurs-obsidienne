@@ -110,3 +110,12 @@ disponibles. L'indication des niveaux de bassins est lisible en PC VR.
 Prochaine passe souhaitable : améliorer davantage le modèle et les animations
 d'Inès, enrichir les ruines avec des assets 3D originaux et développer
 l'ambiance sonore. Valider fluidité et rendu sur PC, téléphone et casque.
+
+## V11 — Inès : personnage pondéré sur squelette
+Nouveau GLB original Blender ; visage continu, cheveux et vêtements
+texturés, seize os, articulations des poignets et déformation pondérée
+des manches et jambes. Cinématique inverse analytique des jambes avec
+phase d'appui et de transfert, gestes et poses propres aux actions. La
+capsule et le parcours V10 restent identiques. Suite : ambiance sonore
+originale puis approfondissement du personnage et extension du scénario
+après mesures de fluidité sur PC, Android et PC VR.

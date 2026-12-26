@@ -1,4 +1,4 @@
-# Les Veilleurs d’Obsidienne — V10
+# Les Veilleurs d’Obsidienne — V11
 
 Jeu d’aventure et de plateforme cinématique 2,5D original. Godot 4.8, GDScript,
 géométrie et matériaux 3D construits pour ce projet, aucune ressource extraite
@@ -304,3 +304,40 @@ OpenGL Compatibility ; les graphismes restent stylisés. La résolution
 Ultra HD du PC dépend de l'écran et du matériel, et n'est pas mesurée dans
 cet environnement. Seuls les rendus mono PC VR sont vérifiables ici.
 Les exports binaires et performances sur Samsung/RTX/Quest 3 restent à tester.
+
+## V11 — Inès Calder : modèle pondéré et animations
+
+Cette passe se concentre sur le personnage, sans modifier la géométrie
+jouable, les collisions, la vitesse, les hauteurs de saut ni les sauvegardes.
+
+- Modèle 3D original entièrement généré dans Blender et exporté en GLB. Le
+  visage est un maillage continu avec volume du nez, du menton et des
+  pommettes, yeux en amande, paupières, lèvres, coiffure et tresse améliorées.
+  Neuf textures de couleur originales 256² (toile, cuir, peau), intégrées
+  dans le GLB puis extraites par Godot, habillent le personnage.
+- Squelette de 16 os et surfaces pondérées. Les manches et jambes
+  sont des maillages continus, pondérés au coude / genou / hanche ;
+  poches, genouillères, bottes, sac à dos et gants sont liés aux os.
+  Les poignets disposent de deux articulations supplémentaires.
+  Le script Blender reproductible est fourni dans tools/generate_ines.py.
+- Le cycle de marche/course se synchronise sur la vitesse réelle.
+  Cinématique inverse analytique à deux segments pour l'angle des jambes,
+  phase d'appui, transfert du pied, flexion du genou, bascule de la
+  cheville, contre-balancement des bras, mouvement de tête et tresse.
+  Le sol est supposé horizontal (la piste 2,5D actuelle) ; il ne s'agit pas
+  d'un solveur de contact sur terrain irrégulier ou de capture de mouvement.
+- Montée et descente du saut, réception amortie, prise de rebord, remontée,
+  poussée du contrepoids et geste d'interaction ont leurs poses dédiées.
+  Les positions sont décoratives : la capsule et les contrôles restent
+  exactement ceux du scénario V10.
+
+### Vérifications
+Le test Godot vérifie que le squelette et les surfaces pondérées sont
+effectivement présents, puis exerce le déplacement, le saut, la prise de
+rebord, la galerie, le contrepoids et les deux chapitres. Le test de
+sauvegarde est inchangé. Le workflow produit 19 vues écran et 7 aperçus
+PC VR mono en Full HD, dont cinq vues rapprochées du véritable personnage
+en jeu (poses mises en scène par les fonctions normales d'animation).
+Le personnage conserve un style semi-réaliste et n'a pas d'expressions
+faciales animées ni de mocap. Vérification du débit et rendu stéréoscopique
+sur matériel réel encore nécessaire.
