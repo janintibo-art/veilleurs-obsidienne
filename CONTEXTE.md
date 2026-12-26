@@ -90,3 +90,13 @@ révèle le nom d'Inès et un autre sanctuaire. Le carnet fonctionne sur PC,
 Android et PC VR, conserve les notes de la partie et suspend les déplacements.
 Suite proposée : ajouter sauvegardes/points de reprise entre sessions, un
 second lieu visuellement différent et des ambiances sonores originales.
+
+## V9 — Chapitre II, citerne des Veilleurs et sauvegarde
+La grotte prolonge la carte au-delà de la chambre des résonances. Une énigme
+de conservation d'eau pilote deux bassins et un ponton à collision réelle.
+Une fois le niveau équilibré, le verrou s'ouvre ; l'archive raconte la suite.
+Progression locale versionnée, reprise à un repère sûr, carnet reconstitué,
+copie de secours validée et confirmation avant nouvelle partie.
+Continuer ensuite par le lac souterrain, des scènes plus riches en géométrie
+originale et une passe sonore originale. L'objectif Ultra HD reste distinct
+du rendu logiciel de vérification et de l'optimisation Android/Quest.

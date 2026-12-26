@@ -1,4 +1,4 @@
-# Les Veilleurs d’Obsidienne — V8
+# Les Veilleurs d’Obsidienne — V9
 
 Jeu d’aventure et de plateforme cinématique 2,5D original. Godot 4.8, GDScript,
 géométrie et matériaux 3D construits pour ce projet, aucune ressource extraite
@@ -17,7 +17,7 @@ depuis un observatoire inaccessible.
 - Acquérir la relique et consulter son écho.
 - Traverser une brèche, résoudre les trois stèles dans l’ordre révélé.
 - Faire émerger la passerelle, traverser les dents mécaniques.
-- Activer l’observatoire. Fin du prototype.
+- Activer l’observatoire, aligner les miroirs puis explorer la citerne souterraine.
 
 Le puzzle ne demande pas de combat. Les pièges provoquent une reprise au
 dernier point sûr sans réinitialiser les mécanismes déjà résolus.
@@ -220,8 +220,8 @@ carte mystérieuse et prépare la suite.
 - Les notes enregistrent automatiquement les découvertes, sans doublons :
   relique, stèles, contrepoids, voix de l'observatoire, inscription et mémoire.
   Le carnet fige le jeu pendant sa lecture. Il est conservé pendant les
-  réapparitions, mais uniquement pour la partie en cours : pas encore de
-  sauvegarde de progression entre les sessions.
+  réapparitions, mais uniquement pour la partie en cours dans la V8. La V9 restaure aussi
+  les notes des étapes sauvegardées.
 
 ### Vérifications
 Le test Godot conserve tout le parcours V7 et vérifie aussi la lecture de
@@ -231,3 +231,42 @@ la conclusion du chapitre. Les aperçus PC VR incluent le carnet 3D.
 GitHub Actions produit désormais 12 captures écran et 6 aperçus VR mono
 (1920 × 1080), ainsi que les trois exports habituels. Le rendu sur mobile
 réel, sur PC RTX et en stéréoscopie Quest reste à mesurer.
+
+## V9 — Chapitre II : La citerne des Veilleurs
+
+Le cœur de mémoire conduit Inès à une citerne creusée dans une grotte.
+Une nouvelle archive révèle une voix et une route à travers le lac souterrain.
+L'environnement s'étend jusqu'à 98,8 m : roche sombre, stalactites, cristaux,
+éclairage turquoise, cadrans en laiton et eau animée par shader original.
+
+- Deux bassins communiquent ; ils contiennent ensemble six unités d'eau.
+  Les deux vannes répondent à Action (E / X / AGIR). L'inscription et le carnet
+  donnent les indices. Les niveaux sont indiqués par six repères lumineux ;
+  chaque transfert possible conserve exactement le volume total.
+- Le niveau du ponton suit le niveau du bassin A. Quand les bassins sont
+  équilibrés, le ponton rejoint les rives et le verrou physique se lève.
+  Deux sauts successifs permettent de traverser. L'archive conclut le chapitre.
+- Les trois modes partagent la même logique et les mêmes commandes.
+  Les décors de la citerne sont des modèles procéduraux originaux.
+
+### Reprise automatique
+- Sauvegarde locale de progression aux étapes importantes et à la découverte
+  des indices. À l'ouverture suivante, Continuer restaure un point sûr,
+  les mécanismes déjà résolus, les notes et les statistiques au dernier repère.
+- Le jeu enregistre dans `user://progress_v1.json` avec une version de schéma
+  et une empreinte d'intégrité SHA-256. Une écriture est vérifiée avant
+  remplacement ; la génération précédente demeure dans `progress_v1.json.bak`.
+  Un fichier endommagé déclenche la lecture de cette copie de secours.
+- Nouvelle partie nécessite confirmation. Les puzzles en cours non résolus,
+  la position exacte et les statistiques après le dernier repère ne sont
+  pas enregistrés. Une désinstallation Android efface potentiellement les
+  données locales ; aucun transfert inter-appareils ni cloud pour l'instant.
+
+### Vérifications
+Scénario complet automatisé, y compris les transitions de vannes, les deux
+sauts réels sur le ponton, la porte et l'archive. Test séparé de sauvegarde
+avec fichiers temporaires isolés, reprise d'une partie avancée, annulation
+de la remise à zéro, récupération d'une copie après corruption du fichier.
+La CI rend 15 captures écran et 7 aperçus PC VR mono en Full HD (22 images).
+Les aperçus VR ne proviennent pas d'un casque. Les exécutables compilés et
+les performances sur matériel réel restent à vérifier après le push.

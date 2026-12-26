@@ -22,6 +22,8 @@ const SETTINGS_FILE := "user://settings.cfg"
 const VR_STAGE = preload("res://scripts/vr_stage.gd")
 const CHARACTER_VISUAL = preload("res://scripts/character_visual.gd")
 const OPTICS = preload("res://scripts/optics_puzzle.gd")
+const CAVERN = preload("res://scripts/reservoir_puzzle.gd")
+const PROGRESS = preload("res://scripts/progress_store.gd")
 const STONE_ALBEDO = preload("res://assets/materials/limestone_albedo.png")
 const STONE_NORMAL = preload("res://assets/materials/limestone_normal.png")
 const STONE_ROUGHNESS = preload("res://assets/materials/limestone_roughness.png")
@@ -45,6 +47,19 @@ var weight_attached := false
 var weight_locked := false
 var weight_pull_offset := 0.0
 var optics: OPTICS
+var cavern: CAVERN
+var memory_taken := false
+var water_clue_read := false
+var ravine_reached := false
+var save_store: PROGRESS
+var save_enabled := false
+var restoring := false
+var save_data: Dictionary = {}
+var save_origin := "empty"
+var save_status := ""
+var save_status_label: Label
+var restart_btn: Button
+var restart_return := "menu"
 var observatory_heard := false
 var inscription_read := false
 var journal_entries: Array[Dictionary] = []
@@ -124,6 +139,15 @@ var rng := RandomNumberGenerator.new()
 var vr_stage: VR_STAGE
 
 func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	save_enabled = not ("--self-test" in args or "--vr-self-test" in args or "--save-self-test" in args or "--capture-screenshots" in args or "--capture-vr-preview" in args)
+	save_store = PROGRESS.new()
+	if save_enabled:
+		var loaded := save_store.load_progress()
+		save_data = loaded["data"]
+		save_origin = str(loaded["origin"])
+		if save_origin=="backup": save_status = "Copie de secours disponible"
+		elif save_origin=="invalid": save_status = "Sauvegarde illisible — nouvelle partie possible"
 	rng.seed = 10942
 	_setup_input()
 	_load_settings()
@@ -136,8 +160,9 @@ func _ready() -> void:
 	_apply_quality()
 	_reset_game()
 	_show_menu("menu")
-	var args := OS.get_cmdline_user_args()
-	if "--self-test" in args:
+	if "--save-self-test" in args:
+		call_deferred("_run_save_self_test")
+	elif "--self-test" in args:
 		call_deferred("_run_self_test")
 	elif "--vr-self-test" in args:
 		call_deferred("_run_vr_self_test")
@@ -592,6 +617,10 @@ func _make_level() -> void:
 	optics.name = "ChambreDesResonances"
 	add_child(optics)
 	optics.setup(self)
+	cavern = CAVERN.new()
+	cavern.name = "CiterneDesVeilleurs"
+	add_child(cavern)
+	cavern.setup(self)
 
 func _register_ledge(x: float, y: float, inward: float) -> void:
 	ledges.append(Vector3(x,y,inward))
@@ -830,6 +859,8 @@ func _make_ui() -> void:
 	box.add_child(mission_label)
 	mode_label = _make_label("",19,Color("#a8d1c5"))
 	box.add_child(mode_label)
+	save_status_label = _make_label("",17,Color("#c8b77c"))
+	box.add_child(save_status_label)
 	var pause_btn := _button("Ⅱ  Pause",func(): _show_menu("pause"))
 	hud.add_child(pause_btn)
 	pause_btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -906,7 +937,8 @@ func _make_ui() -> void:
 	menu_box.add_child(subtitle_label)
 	continue_btn = _button("Jouer au prologue",_continue_game)
 	menu_box.add_child(continue_btn)
-	menu_box.add_child(_button("Recommencer",func(): _reset_game(); _start_game()))
+	restart_btn = _button("Nouvelle partie",_request_restart)
+	menu_box.add_child(restart_btn)
 	quality_btn = _button("",_cycle_quality)
 	menu_box.add_child(quality_btn)
 	touch_btn = _button("",func(): touch_enabled = not touch_enabled; _save_settings(); _refresh_settings())
@@ -1062,7 +1094,7 @@ func _apply_quality() -> void:
 	if is_instance_valid(fine_decor):
 		fine_decor.visible = quality > 0
 	if is_instance_valid(optics):
-		for material in [optics.frame_mat,optics.dark_mat]:
+		for material in [optics.frame_mat,optics.dark_mat,cavern.rock,cavern.dark_rock]:
 			material.normal_enabled = quality>0
 			material.roughness_texture = STONE_ROUGHNESS if quality>0 else null
 	if OS.has_feature("mobile"):
@@ -1099,7 +1131,11 @@ func _reset_game() -> void:
 	_clear_traversal()
 	observatory_heard = false
 	inscription_read = false
+	memory_taken = false
+	water_clue_read = false
+	ravine_reached = false
 	optics.reset()
+	cavern.reset()
 	journal_entries.clear()
 	journal_index = 0
 	_add_note("start","Le signal","Je suis arrivée au temple pour identifier un signal radio impossible. La fréquence change chaque fois que je m’approche d’une gravure. Quelque chose semble attendre ma réponse.")
@@ -1137,7 +1173,6 @@ func _reset_game() -> void:
 	_update_hud()
 
 func _show_menu(which: String) -> void:
-	if state == "complete" and which != "menu": return
 	state = which
 	journal_panel.hide()
 	overlay.show()
@@ -1147,22 +1182,138 @@ func _show_menu(which: String) -> void:
 	touch_action = false
 	touch_echo = false
 	touch_layer.hide()
-	if which == "pause":
+	restart_btn.text = "Nouvelle partie"
+	if which == "restart_confirm":
+		title_label.text = "NOUVELLE PARTIE"
+		subtitle_label.text = "La progression actuelle sera remplacée.\nUne copie de secours de la dernière sauvegarde valide est conservée."
+		continue_btn.text = "Confirmer le nouveau départ"
+		restart_btn.text = "Annuler"
+	elif which == "pause":
 		title_label.text = "PAUSE"
-		subtitle_label.text = "Le temple attend."
+		subtitle_label.text = "Dernier repère : " + save_store.stage_label(int(save_data.get("stage",_progress_stage())))
 		continue_btn.text = "Reprendre"
 	elif which == "complete":
-		title_label.text = "LA MÉMOIRE S’EST OUVERTE"
-		subtitle_label.text = "Chapitre I terminé  •  %d s  •  %d reprises\nUne carte révèle un autre sanctuaire… et le nom d’Inès." % [int(time_alive),respawns]
+		title_label.text = "L’ARCHIVE DU SILLAGE"
+		subtitle_label.text = "Chapitre II terminé  •  %d s  •  %d reprises\nLa carte indique une route au-delà des eaux." % [int(time_alive),respawns]
 		continue_btn.text = "Rejouer"
 	else:
 		title_label.text = "LES VEILLEURS\nD’OBSIDIENNE"
 		subtitle_label.text = "Une voix du futur murmure sous la pierre."
 		continue_btn.text = "Jouer"
+		if not save_data.is_empty() and int(save_data["stage"])>0:
+			subtitle_label.text = "Dernier repère : " + save_store.stage_label(int(save_data["stage"]))
+			if save_origin=="backup": subtitle_label.text += "\nCopie de secours retrouvée"
+			continue_btn.text = "Continuer"
+		elif save_origin=="invalid":
+			subtitle_label.text = "Sauvegarde illisible. Une nouvelle partie reste possible."
+
+func _request_restart() -> void:
+	if state == "restart_confirm":
+		_show_menu(restart_return)
+	elif state in ["menu","pause","complete"]:
+		restart_return = state
+		_show_menu("restart_confirm")
 
 func _continue_game() -> void:
-	if state == "complete": _reset_game()
-	_start_game()
+	if state == "restart_confirm":
+		_reset_game()
+		_save_if_progress(true)
+		_start_game()
+	elif state == "complete":
+		_request_restart()
+	elif state == "menu" and not save_data.is_empty() and int(save_data["stage"])>0:
+		_restore_progress(save_data)
+	else:
+		_start_game()
+
+func _progress_stage() -> int:
+	if completed: return 10
+	if cavern.solved: return 9
+	if memory_taken: return 8
+	if optics.solved: return 7
+	if observatory_heard: return 6
+	if door_open: return 5
+	if weight_locked: return 4
+	if bridge_open: return 3
+	if crystal_found and ravine_reached: return 2
+	return 1 if crystal_found else 0
+
+func _progress_data() -> Dictionary:
+	return {"schema":PROGRESS.SCHEMA,"stage":_progress_stage(),"optical_clue":inscription_read,
+		"water_clue":water_clue_read,"seconds":int(time_alive),"respawns":respawns}
+
+func _save_if_progress(force: bool = false) -> void:
+	if not save_enabled or restoring: return
+	var data := _progress_data()
+	if not force and not save_data.is_empty():
+		# Never erase a later saved milestone on a backtrack; elapsed time
+		# is sampled only when a new checkpoint or clue is committed.
+		if int(data["stage"])<int(save_data["stage"]): return
+		if data["stage"]==save_data["stage"] and data["optical_clue"]==save_data["optical_clue"] and data["water_clue"]==save_data["water_clue"]: return
+	if not force and int(data["stage"])==0: return
+	if save_store.write_progress(data):
+		save_data = data
+		save_origin = "primary"
+		save_status = "Enregistré : " + save_store.stage_label(int(data["stage"]))
+	else:
+		save_status = "Sauvegarde non écrite — ancien repère conservé"
+	_update_save_label()
+
+func _update_save_label() -> void:
+	if not is_instance_valid(save_status_label): return
+	save_status_label.visible = save_enabled and not save_status.is_empty()
+	save_status_label.text = save_status
+
+func _restore_progress(data: Dictionary) -> void:
+	var verified := save_store.validate(data)
+	if verified.is_empty(): return
+	restoring = true
+	_reset_game()
+	var stage := int(verified["stage"])
+	if stage>=1: _collect_relic()
+	if stage>=2: ravine_reached = true
+	if stage>=3:
+		for symbol in SOLUTION: _activate_rune(symbol)
+		bridge.position.y = 0.0
+	if stage>=4:
+		_lock_weight()
+		pressure_plate.position.y = 0.075
+	if stage>=5:
+		door_open = true
+		gate.position.y = 4.7
+		gate_body.collision_layer = 0
+	if stage>=6:
+		_hear_observatory()
+		optics.tick(3.0)
+	if bool(verified["optical_clue"]): _read_optical_clue()
+	if stage>=7:
+		optics.restore_solved()
+		_record_light()
+	if stage>=8:
+		_take_memory()
+		cavern.tick(3.0)
+	if bool(verified["water_clue"]): _read_water_clue()
+	if stage>=9:
+		cavern.restore_solved()
+		_record_balanced()
+	if stage>=10: _record_archive()
+	# Only predefined safe ground locations are accepted. No arbitrary
+	# coordinates from disk, no spawn inside a gate, trap, water or wall.
+	var safe_x := [-2.0,3.0,15.0,19.5,39.6,43.2,49.2,66.0,72.0,79.2,95.3]
+	checkpoint = Vector3(safe_x[stage],0.08,0)
+	player.position = checkpoint
+	player.velocity = Vector3.ZERO
+	camera.position = Vector3(clampf(checkpoint.x+1.9,-3.3,96.0),3.7,13.3)
+	camera.fov = 34.0
+	time_alive = float(verified["seconds"])
+	respawns = int(verified["respawns"])
+	restoring = false
+	_update_hud()
+	if completed: _show_menu("complete")
+	else:
+		_start_game()
+		_message("Reprise au repère : "+save_store.stage_label(stage),4.0)
+	if is_instance_valid(vr_stage): vr_stage._request_snap(vr_stage._center_for(checkpoint.x))
 
 func _start_game() -> void:
 	state = "playing"
@@ -1178,9 +1329,9 @@ func _message(txt: String, duration := 4.0) -> void:
 
 func _update_hud() -> void:
 	if not is_instance_valid(mission_label): return
-	chapter_label.text = "LES VEILLEURS D’OBSIDIENNE  /  " + ("CHAPITRE I" if observatory_heard else "PROLOGUE")
+	chapter_label.text = "LES VEILLEURS D’OBSIDIENNE  /  " + ("CHAPITRE II" if memory_taken else ("CHAPITRE I" if observatory_heard else "PROLOGUE"))
 	if completed:
-		mission_label.text = "Chapitre I terminé"
+		mission_label.text = "Chapitre II terminé"
 	elif not crystal_found:
 		mission_label.text = "Examiner la relique"
 	elif not bridge_open:
@@ -1193,12 +1344,19 @@ func _update_hud() -> void:
 		mission_label.text = "Écouter le cœur de l’observatoire"
 	elif not optics.solved:
 		mission_label.text = "Aligner les miroirs de la chambre"
-	else:
+	elif not memory_taken:
 		mission_label.text = "Examiner le cœur de mémoire"
+	elif not cavern.solved:
+		mission_label.text = "Équilibrer les deux bassins"
+	else:
+		mission_label.text = "Traverser la citerne et examiner l’archive"
 	mode_label.text = "Relique : %s  ·  Stèles : %d/3  ·  Reprises : %d" % ["trouvée" if crystal_found else "à trouver",sequence.size(),respawns]
 	if bridge_open: mode_label.text += "  ·  Socle : " + ("activé" if weight_locked else "libre")
 	if observatory_heard:
 		mode_label.text = "Récepteur : %s  ·  Carnet : %d notes  ·  Reprises : %d" % ["alimenté" if optics.solved else "inactif",journal_entries.size(),respawns]
+	if memory_taken:
+		mode_label.text = "Bassin A : %d/6  ·  B : %d/6  ·  Carnet : %d notes" % [cavern.amount_a,cavern.amount_b(),journal_entries.size()]
+	_update_save_label()
 
 func _nearest_rune() -> int:
 	for i in range(press_positions.size()):
@@ -1230,8 +1388,15 @@ func _context() -> void:
 	elif observatory_heard and not optics.solved and optics.nearest_control(player.position.x,player.position.y)>=0:
 		var mirror: int = optics.nearest_control(player.position.x,player.position.y)
 		context_label.text = "AGIR / E — Orienter miroir " + OPTICS.MIRROR_NAMES[mirror]
-	elif optics.solved and absf(player.position.x-OPTICS.FINAL_X)<1.1 and player.position.y<0.7:
+	elif optics.solved and not memory_taken and absf(player.position.x-OPTICS.FINAL_X)<1.1 and player.position.y<0.7:
 		context_label.text = "AGIR / E — Extraire la mémoire"
+	elif memory_taken and absf(player.position.x-CAVERN.CLUE_X)<0.92 and player.position.y<0.7:
+		context_label.text = "AGIR / E — Lire l’inscription des bassins"
+	elif memory_taken and not cavern.solved and cavern.nearest_valve(player.position.x,player.position.y)>=0:
+		var valve := cavern.nearest_valve(player.position.x,player.position.y)
+		context_label.text = "AGIR / E — Transférer 2 unités A → B" if valve==0 else "AGIR / E — Transférer 3 unités B → A"
+	elif cavern.solved and absf(player.position.x-CAVERN.FINAL_X)<1.15 and player.position.y<0.7:
+		context_label.text = "AGIR / E — Consulter l’archive"
 	else:
 		context_label.text = "" if not crystal_found else ("ÉCHO / R — Interroger la relique" if not bridge_open else "")
 
@@ -1243,10 +1408,7 @@ func _interact() -> void:
 		weight_pull_offset = counterweight.position.x-player.position.x
 		_message("Inès : Je dois aligner ce poids avec le socle gravé.")
 	elif not crystal_found and absf(player.position.x-2.5) < 1.45:
-		crystal_found = true
-		crystal.hide()
-		_add_note("relic","L'inscription de la relique","« Ce qui fut soleil devient lune, puis regard. » La relique réveille une mémoire : Soleil, Lune, Œil. Les trois stèles semblent réagir à cette séquence.")
-		_message("Une inscription apparaît : « Ce qui fut soleil devient lune, puis regard. »",5)
+		_collect_relic()
 	elif _nearest_rune() >= 0 and not bridge_open:
 		if not crystal_found:
 			_message("Il manque une source d’énergie. Retourne à l’autel.")
@@ -1260,29 +1422,76 @@ func _interact() -> void:
 		else:
 			_message("Le mécanisme attend la pression du contrepoids.")
 	elif door_open and not observatory_heard and absf(player.position.x-45.1) < 1.6:
-		observatory_heard = true
-		optics.activate()
-		echo_panel.hide()
-		_add_note("observatory","Une voix impossible","L’observatoire a diffusé ma propre voix : « Inès, ne suis pas les ombres. Fais parvenir la lumière au cœur de mémoire. » Le passage de droite s’est ouvert. Comment une machine oubliée peut-elle connaître mon nom ?")
-		_message("Une voix identique à la sienne : « Inès… fais parvenir la lumière au cœur de mémoire. »",7.0)
+		_hear_observatory()
 	elif observatory_heard and absf(player.position.x-OPTICS.CLUE_X)<0.92 and player.position.y<0.7:
-		inscription_read = true
-		_add_note("optical_clue","La lumière des Veilleurs","Inscription : « La lumière s’élève, traverse la voûte, puis redescend dans le cœur. » Les cadrans I, II et III commandent chacun un miroir. Le récepteur n’accepte que la lumière venant du haut.")
-		_message("Inscription recopiée dans le carnet. Le rayon doit monter, traverser, puis redescendre.",6.0)
+		_read_optical_clue()
 	elif observatory_heard and not optics.solved and optics.nearest_control(player.position.x,player.position.y)>=0:
 		var mirror: int = optics.nearest_control(player.position.x,player.position.y)
 		if optics.turn(mirror):
-			_add_note("light","Le cœur alimenté","Les trois miroirs ont guidé le rayon jusqu’au récepteur. La lumière a libéré la dernière porte ; la mémoire est accessible.")
-			echo_panel.hide()
-			_message("Le récepteur s’allume. La dernière porte se soulève !",5.5)
+			_record_light()
 		else:
 			_message("Miroir " + OPTICS.MIRROR_NAMES[mirror] + " : " + OPTICS.ANGLE_NAMES[optics.settings[mirror]],2.5)
-	elif optics.solved and absf(player.position.x-OPTICS.FINAL_X)<1.1 and player.position.y<0.7:
-		completed = true
-		_add_note("memory","Le nom gravé dans les étoiles","Le cristal révèle une carte et un nom inscrit depuis des siècles : Inès Calder. Une autre lumière clignote, au-delà du temple. Ce signal n’était pas un appel au secours. C’était un rendez-vous.")
+	elif optics.solved and not memory_taken and absf(player.position.x-OPTICS.FINAL_X)<1.1 and player.position.y<0.7:
+		_take_memory()
+	elif memory_taken and absf(player.position.x-CAVERN.CLUE_X)<0.92 and player.position.y<0.7:
+		_read_water_clue()
+	elif memory_taken and not cavern.solved and cavern.nearest_valve(player.position.x,player.position.y)>=0:
+		var valve := cavern.nearest_valve(player.position.x,player.position.y)
+		if cavern.operate(valve):
+			if cavern.solved: _record_balanced()
+			else: _message("Niveaux : bassin A %d, bassin B %d." % [cavern.amount_a,cavern.amount_b()])
+		else:
+			_message("Impossible : la vanne nécessite davantage d’eau dans le bassin de départ.")
+	elif cavern.solved and not completed and absf(player.position.x-CAVERN.FINAL_X)<1.15 and player.position.y<0.7:
+		_record_archive()
 		_update_hud()
 		_show_menu("complete")
 	_update_hud()
+	_save_if_progress()
+
+func _collect_relic() -> void:
+	crystal_found = true
+	crystal.hide()
+	_add_note("relic","L'inscription de la relique","« Ce qui fut soleil devient lune, puis regard. » La relique réveille une mémoire : Soleil, Lune, Œil. Les trois stèles semblent réagir à cette séquence.")
+	_message("Une inscription apparaît : « Ce qui fut soleil devient lune, puis regard. »",5)
+
+func _hear_observatory() -> void:
+	observatory_heard = true
+	optics.activate()
+	echo_panel.hide()
+	_add_note("observatory","Une voix impossible","L’observatoire a diffusé ma propre voix : « Inès, ne suis pas les ombres. Fais parvenir la lumière au cœur de mémoire. » Le passage de droite s’est ouvert. Comment une machine oubliée peut-elle connaître mon nom ?")
+	_message("Une voix identique à la sienne : « Inès… fais parvenir la lumière au cœur de mémoire. »",7.0)
+
+func _read_optical_clue() -> void:
+	inscription_read = true
+	_add_note("optical_clue","La lumière des Veilleurs","Inscription : « La lumière s’élève, traverse la voûte, puis redescend dans le cœur. » Les cadrans I, II et III commandent chacun un miroir. Le récepteur n’accepte que la lumière venant du haut.")
+	_message("Inscription recopiée dans le carnet. Le rayon doit monter, traverser, puis redescendre.",6.0)
+
+func _record_light() -> void:
+	_add_note("light","Le cœur alimenté","Les trois miroirs ont guidé le rayon jusqu’au récepteur. La lumière a libéré la dernière porte ; la mémoire est accessible.")
+	echo_panel.hide()
+	_message("Le récepteur s’allume. La dernière porte se soulève !",5.5)
+
+func _take_memory() -> void:
+	memory_taken = true
+	cavern.activate()
+	echo_panel.hide()
+	_add_note("memory","Le nom gravé dans les étoiles","Le cristal révèle une carte et un nom inscrit depuis des siècles : Inès Calder. Une autre lumière clignote, au-delà du temple. Ce signal n’était pas un appel au secours. C’était un rendez-vous.")
+	_message("Sous la carte, une phrase : « Là où l’eau retrouve l’équilibre, la route apparaît. »",7.0)
+
+func _read_water_clue() -> void:
+	water_clue_read = true
+	_add_note("water_clue","Les deux bassins","« Deux bassins, une seule eau. Aucun ne doit dominer l’autre. » Le réseau contient six unités. La première vanne transfère deux unités de A vers B ; la seconde en renvoie trois de B vers A. Il faut équilibrer les niveaux.")
+	_message("Inscription recopiée. Les deux bassins doivent avoir la même quantité d’eau.",6.0)
+
+func _record_balanced() -> void:
+	_add_note("balance","L’eau retrouve l’équilibre","Les deux bassins sont à égalité. Le ponton s’aligne avec les rives et le passage s’ouvre. Deux sauts doivent suffire pour traverser.")
+	echo_panel.hide()
+	_message("Équilibre atteint ! Attends que le ponton s’aligne, puis traverse le gouffre.",6.0)
+
+func _record_archive() -> void:
+	completed = true
+	_add_note("archive","L’archive du Sillage","L’archive contient un fragment de voix : je reconnais un souffle, puis un nom que je n’ai jamais entendu. Le prochain repère se trouve de l’autre côté d’un lac souterrain. Pourquoi les Veilleurs ont-ils attendu mon arrivée ?")
 
 func _activate_rune(index: int) -> void:
 	if sequence.size() >= 3 or bridge_open: return
@@ -1310,7 +1519,9 @@ func _echo() -> void:
 	echo_seen = true
 	echo_panel.visible = not echo_panel.visible
 	echo_label.text = "ÉCHO DE LA PIERRE\nSoleil → Lune → Œil"
-	if observatory_heard:
+	if memory_taken:
+		echo_label.text = "Six unités d’eau au total. L’équilibre des bassins révèle le passage." if not cavern.solved else "Le ponton est prêt. L’archive se trouve sur l’autre rive."
+	elif observatory_heard:
 		echo_label.text = "Le récepteur attend la lumière venue du haut. Cherche l’inscription." if not inscription_read else "Lumière : monter, traverser, redescendre."
 		if optics.solved: echo_label.text = "La mémoire est accessible."
 	elif bridge_open:
@@ -1427,6 +1638,7 @@ func _lock_weight() -> void:
 	_add_note("weight","Le poids des ruines","Le contrepoids placé sur le socle a libéré le mécanisme de la porte. La lumière et la matière semblent être liées dans ce temple.")
 	_message("Le socle s’enfonce et l’engrenage se déverrouille !",5.0)
 	_update_hud()
+	_save_if_progress()
 
 func _update_weight(delta: float) -> void:
 	if weight_attached:
@@ -1472,12 +1684,12 @@ func _physics_process(delta: float) -> void:
 		if traversal == "hang": character_visual.hang_pose(0.0)
 		elif traversal == "climb": character_visual.hang_pose(climb_elapsed/CLIMB_DURATION)
 		else: character_visual.animate(0.0,0.0,true,delta)
-		if is_instance_valid(vr_stage):
-			if xr_input["jump"]:
-				_continue_game()
-			elif state == "pause" and xr_input["interact"]:
-				_reset_game()
-				_start_game()
+		if state=="restart_confirm" and (Input.is_action_just_pressed("pause_game") or xr_input["pause"]):
+			_request_restart()
+		elif Input.is_action_just_pressed("jump") or xr_input["jump"]:
+			_continue_game()
+		elif xr_input["interact"] and state in ["menu","pause","complete","restart_confirm"]:
+			_request_restart()
 		return
 	time_alive += delta
 	if Input.is_action_just_pressed("pause_game") or xr_input["pause"]:
@@ -1529,16 +1741,24 @@ func _physics_process(delta: float) -> void:
 	if traversal == "free":
 		if player.position.x > 10.8 and player.position.x < 20.7 and player.is_on_floor():
 			checkpoint = MID
+			if crystal_found and not ravine_reached:
+				ravine_reached = true
+				_save_if_progress()
 		if player.position.x > 28.7 and player.position.x < 30.6 and player.is_on_floor():
 			checkpoint = Vector3(29.5,0.08,0)
 		if player.position.x > 37.2 and player.position.x < 39.9 and player.is_on_floor():
 			checkpoint = Vector3(37.5,0.08,0)
 		if observatory_heard and player.position.x>49.0 and player.position.x<63.0 and player.is_on_floor():
 			checkpoint = Vector3(49.2,0.08,0)
-		if optics.solved and player.position.x>65.4 and player.is_on_floor():
+		if optics.solved and player.position.x>65.4 and player.position.x<70.0 and player.is_on_floor():
 			checkpoint = Vector3(66.0,0.08,0)
+		if memory_taken and player.position.x>71.0 and player.position.x<80.0 and player.is_on_floor():
+			checkpoint = Vector3(72.0,0.08,0)
+		if cavern.solved and player.position.x>89.8 and player.is_on_floor():
+			checkpoint = Vector3(90.5,0.08,0)
 	_update_weight(delta)
 	optics.tick(delta)
+	cavern.tick(delta)
 	if bridge_open: bridge.position.y = move_toward(bridge.position.y,0.0,delta*2.2)
 	if door_open: gate.position.y = move_toward(gate.position.y,4.7,delta*2.8)
 	for i in range(hazards.size()):
@@ -1549,8 +1769,10 @@ func _physics_process(delta: float) -> void:
 		if active and h.position.y > -0.35 and absf(player.position.x-h.position.x)<0.55 and player.position.y<0.7:
 			_respawn()
 			break
-	var puzzle_view := observatory_heard and player.position.x>48.8 and player.position.x<63.1
-	var camera_x := 56.65 if puzzle_view else clampf(player.position.x+facing*1.9,-3.3,67.1)
+	var optical_view := observatory_heard and player.position.x>48.8 and player.position.x<63.1
+	var water_view := memory_taken and player.position.x>71.0 and player.position.x<79.8
+	var puzzle_view := optical_view or water_view
+	var camera_x := (76.25 if water_view else 56.65) if puzzle_view else clampf(player.position.x+facing*1.9,-3.3,96.0)
 	camera.position.x = lerpf(camera.position.x,camera_x,minf(1.0,delta*3.2))
 	camera.position.y = lerpf(camera.position.y,3.85 if puzzle_view else 3.65+maxf(player.position.y,0)*0.25,minf(1.0,delta*3.5))
 	camera.position.z = lerpf(camera.position.z,14.4 if puzzle_view else 13.3,minf(1.0,delta*3.0))
@@ -1753,13 +1975,64 @@ func _run_self_test() -> void:
 	assert(optics.exit_body.collision_layer==0)
 	player.position = Vector3(OPTICS.FINAL_X,0.1,0)
 	_interact()
-	assert(completed and state == "complete" and journal_entries[journal_index]["id"]=="memory")
+	assert(memory_taken and cavern.enabled and not completed and state=="playing")
+	assert(journal_entries[journal_index]["id"]=="memory")
+	for frame in range(105): await get_tree().physics_frame
+	assert(cavern.entry_body.collision_layer==0)
+	player.position = Vector3(CAVERN.CLUE_X,0.08,0)
+	player.velocity = Vector3.ZERO
+	for frame in range(5): await get_tree().physics_frame
+	_touch_press("interact",true)
+	for frame in range(3): await get_tree().physics_frame
+	assert(water_clue_read)
+	for initial in range(7):
+		for valve in range(2):
+			var result := cavern.transfer_value(initial,valve)
+			assert(result>=0 and result<=6)
+			assert(result==initial or result==initial+(-2 if valve==0 else 3))
+	for valve in [1,0,0,1,0]:
+		player.position = Vector3(CAVERN.VALVE_A_X if valve==0 else CAVERN.VALVE_B_X,0.08,0)
+		player.velocity = Vector3.ZERO
+		for frame in range(5): await get_tree().physics_frame
+		_touch_press("interact",true)
+		for frame in range(3): await get_tree().physics_frame
+	assert(cavern.solved and cavern.amount_a==3 and cavern.amount_b()==3)
+	assert(cavern.crossing_body.collision_layer==1)
+	for frame in range(180): await get_tree().physics_frame
+	assert(cavern.crossing_body.collision_layer==0 and absf(cavern.float_deck.position.y)<0.05)
+	# Cross the real collidable floating platform with two ordinary jumps.
+	player.position=Vector3(80.1,0.08,0)
+	player.velocity=Vector3.ZERO
+	for frame in range(10): await get_tree().physics_frame
+	_touch_press("right",true)
+	for frame in range(4): await get_tree().physics_frame
+	_touch_press("jump",true)
+	for frame in range(85):
+		await get_tree().physics_frame
+		if frame>20 and player.is_on_floor(): break
+	print("CAVERN_JUMP_1: ",player.position)
+	assert(player.is_on_floor() and player.position.x>83.2 and player.position.x<86.9)
+	for frame in range(45):
+		if player.position.x>=85.9: break
+		await get_tree().physics_frame
+	assert(player.is_on_floor())
+	_touch_press("jump",true)
+	for frame in range(85):
+		await get_tree().physics_frame
+		if frame>20 and player.is_on_floor(): break
+	_touch_press("right",false)
+	print("CAVERN_JUMP_2: ",player.position)
+	assert(player.is_on_floor() and player.position.x>89.0)
+	player.position = Vector3(CAVERN.FINAL_X,0.08,0)
+	_interact()
+	assert(completed and state=="complete" and journal_entries[journal_index]["id"]=="archive")
 	_reset_game()
 	assert(not completed and not bridge_open and not crystal_found and not weight_locked and traversal == "free")
 	assert(not observatory_heard and not optics.solved and journal_entries.size()==1)
+	assert(not memory_taken and not cavern.enabled and not cavern.solved and cavern.amount_a==6)
 	assert(optics.entry_body.collision_layer==1 and optics.exit_body.collision_layer==1)
 	assert(is_equal_approx(counterweight.position.x,WEIGHT_START))
-	print("SELF_TEST_OK: sol, mouvement, saut tactile, prise de rebord, lâcher, escalade, ravin, relique, echo, séquence, passerelle, contrepoids, porte verrouillée, chapitre I, carnet, vraie réflexion, fin, reset")
+	print("SELF_TEST_OK: sol, mouvement, saut tactile, prise de rebord, lâcher, escalade, ravin, relique, echo, séquence, passerelle, contrepoids, porte verrouillée, chapitre I, carnet, vraie réflexion, citerne, vannes, ponton physique, archive, reset")
 	get_tree().quit()
 
 # Capture the actual render from the viewport, at representative points in the
@@ -1867,6 +2140,30 @@ func _capture_screenshots() -> void:
 	camera.fov = 40.0
 	_context()
 	if await _capture_frame(output,"16_rayon_aligne.png"): count += 1
+	_capture_position(OPTICS.FINAL_X)
+	_interact()
+	cavern.tick(3.0)
+	_capture_position(CAVERN.CLUE_X)
+	_interact()
+	_capture_position(76.8)
+	camera.position=Vector3(76.5,4.0,13.4)
+	camera.fov=38.0
+	_context()
+	if await _capture_frame(output,"19_citerne.png"): count += 1
+	for valve in [0,0,1,0]:
+		_capture_position(CAVERN.VALVE_A_X if valve==0 else CAVERN.VALVE_B_X)
+		_interact()
+	cavern.tick(3.0)
+	_capture_position(85.1)
+	camera.position=Vector3(85.1,3.8,14.4)
+	camera.fov=39.0
+	_context()
+	if await _capture_frame(output,"20_ponton.png"): count += 1
+	_capture_position(95.7)
+	camera.position=Vector3(95.0,3.7,12.0)
+	camera.fov=39.0
+	_context()
+	if await _capture_frame(output,"21_archive.png"): count += 1
 	# Real in-engine portrait, same GLB used while playing.
 	_capture_position(0.8)
 	hud.hide()
@@ -1879,15 +2176,15 @@ func _capture_screenshots() -> void:
 	for child in get_children():
 		if child is Label3D and child.text == "RELIQUE": child.hide()
 	if await _capture_frame(output,"10_ines_detail.png"): count += 1
-	print("SCREENSHOTS_SAVED: %d/12" % count)
-	get_tree().quit(0 if count == 12 else 1)
+	print("SCREENSHOTS_SAVED: %d/15" % count)
+	get_tree().quit(0 if count == 15 else 1)
 
 func _capture_position(x: float, y: float = 0.08) -> void:
 	player.position = Vector3(x,y,0)
 	player.velocity = Vector3.ZERO
 	figure.rotation.y = PI*0.40
 	if is_instance_valid(character_visual): character_visual.capture_pose(false)
-	camera.position.x = clampf(x+1.9,-3.3,67.1)
+	camera.position.x = clampf(x+1.9,-3.3,96.0)
 	camera.position.y = 3.65 + maxf(y,0)*0.25
 
 func _capture_frame(folder: String, filename: String) -> bool:
@@ -2045,5 +2342,70 @@ func _capture_vr_preview() -> void:
 	vr_stage._update_board()
 	if await _capture_frame(output,"18_pcvr_carnet_apercu.png"): count += 1
 	_toggle_journal()
-	print("VR_PREVIEWS_SAVED: %d/6" % count)
-	get_tree().quit(0 if count == 6 else 1)
+	_capture_position(OPTICS.FINAL_X)
+	_interact()
+	cavern.tick(3.0)
+	_capture_position(CAVERN.CLUE_X)
+	_interact()
+	_capture_position(76.8)
+	_context()
+	vr_stage.place_preview(76.8)
+	if await _capture_frame(output,"22_pcvr_citerne_apercu.png"): count += 1
+	print("VR_PREVIEWS_SAVED: %d/7" % count)
+	get_tree().quit(0 if count == 7 else 1)
+
+func _run_save_self_test() -> void:
+	# A unique isolated file; never touches progress_v1.json used by players.
+	var test_path := "user://progress_test_"+str(Time.get_ticks_usec())+".json"
+	save_store = PROGRESS.new(test_path)
+	save_enabled = true
+	save_data = {}
+	save_origin = "empty"
+	_start_game()
+	_capture_position(2.5)
+	_interact()
+	var first := save_store.load_progress()
+	assert(first["origin"]=="primary" and first["data"]["stage"]==1)
+	# Exercise the exact checkpoint restore, including all earlier gates,
+	# notes and collision layers using a second validated generation.
+	var advanced := {"schema":1,"stage":9,"optical_clue":true,"water_clue":true,"seconds":582,"respawns":4}
+	assert(save_store.write_progress(advanced))
+	var loaded := save_store.load_progress()
+	assert(loaded["origin"]=="primary" and loaded["data"]==advanced)
+	save_data = loaded["data"]
+	_restore_progress(save_data)
+	assert(crystal_found and bridge_open and weight_locked and door_open and observatory_heard and optics.solved)
+	assert(memory_taken and cavern.solved and cavern.amount_a==3 and cavern.amount_b()==3)
+	assert(cavern.entry_body.collision_layer==0 and cavern.crossing_body.collision_layer==0)
+	assert(player.position.x==79.2 or absf(player.position.x-79.2)<0.001)
+	assert(journal_entries.size()==10 and inscription_read and water_clue_read)
+	assert(int(time_alive)==582 and respawns==4 and not completed)
+	# Confirmation must not destroy the currently saved state.
+	_show_menu("pause")
+	_request_restart()
+	assert(state=="restart_confirm")
+	_request_restart()
+	assert(state=="pause" and save_store.load_progress()["data"]["stage"]==9)
+	# Corrupt the current generation; the previous known-good one survives.
+	var bad := FileAccess.open(test_path,FileAccess.WRITE)
+	assert(bad!=null)
+	bad.store_string("truncated")
+	bad.close()
+	var recovery := save_store.load_progress()
+	assert(recovery["origin"]=="backup" and recovery["data"]["stage"]==1)
+	save_data = recovery["data"]
+	_restore_progress(save_data)
+	assert(crystal_found and not bridge_open and not cavern.enabled and player.position.x==3.0)
+	# Unsupported or logically inconsistent save fields are rejected.
+	var invalid := advanced.duplicate()
+	invalid["stage"] = 0
+	assert(not save_store.write_progress(invalid))
+	assert(save_store.load_progress()["origin"]=="backup")
+	assert(save_store.write_progress(advanced))
+	assert(save_store.load_progress()["data"]["stage"]==9)
+	for suffix in ["",".bak",".tmp",".bak.tmp"]:
+		var path := ProjectSettings.globalize_path(test_path+suffix)
+		if FileAccess.file_exists(path): DirAccess.remove_absolute(path)
+	save_enabled = false
+	print("SAVE_SELF_TEST_OK: sauvegarde vérifiée, reprise cohérente, copie de secours, refus du format invalide, confirmation, récupération")
+	get_tree().quit()

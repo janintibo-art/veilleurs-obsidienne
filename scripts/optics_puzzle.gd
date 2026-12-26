@@ -122,8 +122,6 @@ func _build_hall() -> void:
 	game._cylinder(self,Vector3(FINAL_X,1.63,-0.94),0.02,0.24,0.46,solved_mat,6)
 	game._cylinder(self,Vector3(FINAL_X,1.21,-0.94),0.24,0.02,0.38,solved_mat,6)
 	game._label3d("CŒUR DE MÉMOIRE",Vector3(FINAL_X,2.17,-0.84),Color("#a1fce5"),26)
-	game._body_box(self,Vector3(70.25,2.0,0),Vector3(0.35,4.0,4.4))
-	game._box(self,Vector3(70.25,2.0,0),Vector3(0.35,4.0,4.4),dark_mat)
 	for x in [49.0,56.8,63.9,68.1]:
 		var light := OmniLight3D.new()
 		light.position = Vector3(x,3.2,0.5)
@@ -302,3 +300,12 @@ func tick(delta: float) -> void:
 	if solved:
 		exit_gate.position.y = move_toward(exit_gate.position.y,4.70,delta*2.8)
 		if exit_gate.position.y>=4.30: exit_body.collision_layer = 0
+
+# Restore a solved milestone by rebuilding the same trace and gate state.
+func restore_solved() -> void:
+	enabled = true
+	settings = [SOLUTION[0],SOLUTION[1],SOLUTION[2]]
+	solved = bool(compute_trace(settings)["received"])
+	_refresh_dials()
+	_refresh_beam()
+	tick(3.0)

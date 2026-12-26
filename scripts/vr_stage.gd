@@ -136,15 +136,15 @@ func _build_gallery() -> void:
 	var metal_mat: Material = game.obsidian
 	var brass_mat: Material = game.brass
 	# Standing/seated observer floor, separate from the character's walkway.
-	_gallery_box(Vector3(31,ORIGIN_HEIGHT-0.18,10.05),Vector3(94,0.36,9.3),stone_mat)
-	_gallery_box(Vector3(31,ORIGIN_HEIGHT+0.035,5.45),Vector3(94,0.075,0.20),brass_mat)
+	_gallery_box(Vector3(45,ORIGIN_HEIGHT-0.18,10.05),Vector3(122,0.36,9.3),stone_mat)
+	_gallery_box(Vector3(45,ORIGIN_HEIGHT+0.035,5.45),Vector3(122,0.075,0.20),brass_mat)
 	# Recessed gallery ceiling and back wall enclose the 360° scene.
-	_gallery_box(Vector3(31,9.1,2.0),Vector3(96,0.45,26.0),stone_mat)
-	_gallery_box(Vector3(31,4.7,14.4),Vector3(96,9.5,0.7),stone_mat)
+	_gallery_box(Vector3(45,9.1,2.0),Vector3(124,0.45,26.0),stone_mat)
+	_gallery_box(Vector3(45,4.7,14.4),Vector3(124,9.5,0.7),stone_mat)
 	_gallery_box(Vector3(-16.9,4.7,2.0),Vector3(0.7,9.5,26.0),stone_mat)
-	_gallery_box(Vector3(78.9,4.7,2.0),Vector3(0.7,9.5,26.0),stone_mat)
-	_gallery_box(Vector3(31,4.6,-12.7),Vector3(96,9.6,0.6),stone_mat)
-	for i in range(13):
+	_gallery_box(Vector3(106.9,4.7,2.0),Vector3(0.7,9.5,26.0),stone_mat)
+	_gallery_box(Vector3(45,4.6,-12.7),Vector3(124,9.6,0.6),stone_mat)
+	for i in range(17):
 		var x := -13.6+7.4*i
 		_gallery_box(Vector3(x,4.7,13.8),Vector3(0.55,9.4,0.5),metal_mat)
 		_gallery_box(Vector3(x,0.85,5.5),Vector3(0.22,0.58,0.22),metal_mat)
@@ -203,12 +203,16 @@ func _update_board() -> void:
 	match str(game.state):
 		"menu":
 			board_mission.text = "Le signal sous la pierre"
-			board_context.text = "Appuie sur A pour entrer dans le temple"
-			board_help.text = "Stick gauche : déplacement  •  A : jouer  •  clic stick droit : recentrer"
+			board_context.text = str(game.subtitle_label.text).replace("\n"," — ")
+			board_help.text = "A : jouer / continuer  •  X : nouvelle partie  •  clic stick droit : recentrer"
 		"pause":
 			board_mission.text = "PAUSE"
-			board_context.text = "A ou B : reprendre  •  X : recommencer"
+			board_context.text = "A ou B : reprendre  •  X : nouvelle partie"
 			board_help.text = "Le monde reste immobile. Tourne la tête pour explorer."
+		"restart_confirm":
+			board_mission.text = "NOUVELLE PARTIE ?"
+			board_context.text = "La progression sera remplacée. Le dernier fichier valide reste en secours."
+			board_help.text = "A : confirmer   •   X ou B : annuler"
 		"journal":
 			var note: Dictionary = game.journal_entries[game.journal_index]
 			board_title.text = "CARNET D’INÈS     %d / %d" % [game.journal_index+1,game.journal_entries.size()]
@@ -216,9 +220,9 @@ func _update_board() -> void:
 			board_context.text = str(note["body"])
 			board_help.text = "X : précédent  •  A : suivant  •  clic stick G ou B : fermer"
 		"complete":
-			board_mission.text = "La mémoire s’est ouverte — chapitre I terminé"
+			board_mission.text = "L’archive du Sillage — chapitre II terminé"
 			board_context.text = "A : rejouer"
-			board_help.text = "Le nom d’Inès figure sur une carte ancienne."
+			board_help.text = "A ou X : nouvelle partie (confirmation)"
 		_:
 			board_mission.text = str(game.mission_label.text)
 			if str(game.traversal) != "free" or bool(game.weight_attached):
@@ -229,6 +233,8 @@ func _update_board() -> void:
 				board_context.text = str(game.context_label.text).replace("AGIR / E","X / GÂCHETTE").replace("ÉCHO / R","Y / ÉCHO").replace("SAUT","A")
 			elif not str(game.story_label.text).is_empty():
 				board_context.text = str(game.story_label.text)
+			elif not str(game.save_status).is_empty():
+				board_context.text = str(game.save_status)
 			else:
 				board_context.text = str(game.mode_label.text)
 			board_help.text = "Stick G : marcher  •  A : saut  •  X/gâchette : agir  •  Y : écho  •  clic stick G : carnet  •  B : pause"
@@ -304,7 +310,7 @@ func poll_input() -> Dictionary:
 	return actions
 
 func _center_for(player_x: float) -> float:
-	return clampf(player_x + 1.2,-4.0,67.1)
+	return clampf(player_x + 1.2,-4.0,96.0)
 
 func _request_snap(center_x: float) -> void:
 	if snap_elapsed >= 0.0:
