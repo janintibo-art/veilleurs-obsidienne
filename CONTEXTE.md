@@ -69,3 +69,13 @@ végétation donnent plus de matière au temple. Le rendu reste stylisé.
 Continuer ensuite avec un vrai système d'accrochage, des animations plus
 naturelles, des salles moins répétitives et des énigmes intégrées au décor.
 Les performances et les exports sur les appareils réels sont à vérifier.
+
+
+## V7 — Évolution de la jouabilité
+Galerie effondrée escaladable, récupération des sauts courts sur les rebords
+du premier ravin, pose suspendue et remontée en deux phases avec capsule.
+Tolérance de saut, commandes partagées (PC, tactile, PC VR). Énigme physique
+du contrepoids sur rail : aligner le chariot et le socle pour déverrouiller
+l'observatoire. Prologue et logique des stèles conservés. Les prochaines
+étapes sont le journal des indices, une salle nouvelle et des animations plus
+naturelles, ainsi que l'enrichissement des ambiances sonores originales.

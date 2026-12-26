@@ -113,3 +113,33 @@ func capture_pose(moving: bool = false) -> void:
 		phase = 0.9
 		locomotion = 1.0
 		animate(4.0,0.0,true,0.08)
+
+# Poses for the actual traversal state machine. Hands reach the lip while
+# hanging; knees tuck while the collision capsule rises along the wall.
+func hang_pose(progress: float) -> void:
+	if not valid_rig: return
+	locomotion = 0.0
+	land_timer = 0.0
+	position.y = 0.0
+	var pull := smoothstep(0.0,0.68,progress)
+	var stand := smoothstep(0.68,1.0,progress)
+	torso.rotation = Vector3(lerpf(-0.02,0.30,pull)*(1.0-stand),0,0)
+	head.rotation = Vector3(lerpf(-0.20,0.13,pull)*(1.0-stand),0,0)
+	hair.rotation = Vector3(-0.11*pull,0,0)
+	for i in range(2):
+		var side := -1.0 if i==0 else 1.0
+		shoulder[i].rotation = Vector3(lerpf(-2.17,-0.67,pull)*(1.0-stand)-0.11*stand,0,side*0.10)
+		elbow[i].rotation = Vector3(lerpf(-0.30,-1.28,pull)*(1.0-stand)-0.17*stand,0,0)
+		var knee := sin(pull*PI*0.88)*(0.85 if i==0 else 0.60)
+		thigh[i].rotation = Vector3((-0.15-knee)*(1.0-stand),0,side*0.04)
+		shin[i].rotation = Vector3((0.13+knee*0.70)*(1.0-stand)+0.04,0,0)
+		ankle[i].rotation = Vector3(-0.06*(1.0-stand),0,0)
+
+# Upper body reaches toward the cart while the ordinary gait drives the legs.
+func push_pose() -> void:
+	if not valid_rig: return
+	torso.rotation.x = 0.20
+	for i in range(2):
+		var side := -1.0 if i==0 else 1.0
+		shoulder[i].rotation = Vector3(-0.92,0,side*0.10)
+		elbow[i].rotation.x = -0.50

@@ -8,6 +8,14 @@ const END := Vector3(34, 0.08, 0)
 const WALK_SPEED := 4.8
 const JUMP_SPEED := 9.0
 const GRAVITY := 22.0
+const GRIP_OFFSET := 0.37
+const GRIP_HEIGHT := 1.79
+const CLIMB_DURATION := 0.72
+const WEIGHT_START := 37.55
+const WEIGHT_TARGET := 39.50
+const WEIGHT_MIN := 37.15
+const WEIGHT_Z := -1.12
+const GATE_CONSOLE_X := 40.0
 const SYMBOLS := ["LUNE", "OEIL", "SOLEIL"]
 const SOLUTION := [2, 0, 1]
 const SETTINGS_FILE := "user://settings.cfg"
@@ -17,6 +25,24 @@ const STONE_ALBEDO = preload("res://assets/materials/limestone_albedo.png")
 const STONE_NORMAL = preload("res://assets/materials/limestone_normal.png")
 const STONE_ROUGHNESS = preload("res://assets/materials/limestone_roughness.png")
 
+# Traversal state is separate from the menu/progression state.
+var ledges: Array[Vector3] = [] # x = edge, y = top, z = inward direction
+var traversal := "free"
+var grip_edge := Vector3.ZERO
+var grip_cooldown := 0.0
+var climb_elapsed := 0.0
+var climb_start := Vector3.ZERO
+var climb_high := Vector3.ZERO
+var climb_end := Vector3.ZERO
+var coyote_time := 0.0
+var jump_buffer := 0.0
+var counterweight: Node3D
+var weight_wheels: Array[Node3D] = []
+var pressure_plate: Node3D
+var pressure_glyph: MeshInstance3D
+var weight_attached := false
+var weight_locked := false
+var weight_pull_offset := 0.0
 var player: CharacterBody3D
 var figure: Node3D
 var character_visual: CHARACTER_VISUAL
@@ -448,7 +474,11 @@ func _make_level() -> void:
 	_platform(-9, 8)
 	_platform(10.2, 21)
 	_platform(28, 48)
-	_platform(5.2, 7.7, 0.95, 2.9)
+	# A broken raised gallery needs a jump and a ledge mantle.
+	_make_climb_gallery()
+	# Recover a short jump by catching either lip of the first ravine.
+	_register_ledge(8.0,0.0,-1.0)
+	_register_ledge(10.2,0.0,1.0)
 	# Deep canyon and far masonry layers.
 	# A deep continuous rock backdrop closes accidental gaps between blocks,
 	# without changing playable collisions.
@@ -535,14 +565,90 @@ func _make_level() -> void:
 		_box(gate,Vector3(0,0.25+j*0.5,0),Vector3(0.32,0.43,3.22),obsidian)
 		_box(gate,Vector3(0.19,0.25+j*0.5,0),Vector3(0.07,0.1,3.18),brass)
 	_label3d("OBSERVATOIRE",Vector3(45.1,4.18,0.65),Color("#f6d29a"),38)
-	_box(self,Vector3(39.1,0.6,-1.5),Vector3(0.98,1.2,0.9),stone_dark)
-	_rune(self,Vector3(39.1,1.01,-1.01),2,shine,0.35)
+	_make_counterweight()
+	_box(self,Vector3(GATE_CONSOLE_X,0.6,-1.93),Vector3(0.65,1.2,0.64),stone_dark)
+	_rune(self,Vector3(GATE_CONSOLE_X,1.01,-1.57),2,shine,0.25)
 	# Central observatory sculpture beyond gate.
 	_cylinder(self,Vector3(45.1,0.25,-0.5),1.3,1.6,0.5,stone,22)
 	_torus(self,Vector3(45.1,2.15,-0.55),1.55,0.13,brass)
 	_torus(self,Vector3(45.1,2.15,-0.50),1.17,0.045,glyph_active)
 	_sphere(self,Vector3(45.1,2.15,-0.47),Vector3(0.86,0.86,0.86),teal)
 	_add_masonry_detail()
+
+func _register_ledge(x: float, y: float, inward: float) -> void:
+	ledges.append(Vector3(x,y,inward))
+
+func _make_climb_gallery() -> void:
+	var left := 5.2
+	var right := 7.72
+	var top := 2.42
+	var middle := (left+right)*0.5
+	# Collision is solid from ground to the cap, not a floating platform.
+	_body_box(self,Vector3(middle,(top-0.12)*0.5,0),Vector3(right-left,top+0.12,3.8))
+	_box(self,Vector3(middle,(top-0.20)*0.5,0),Vector3(right-left,top-0.20,3.8),stone_dark)
+	for i in range(2):
+		for z in [-0.95,0.95]:
+			_box(self,Vector3(left+(i+0.5)*(right-left)*0.5,top-0.09,z),
+				Vector3((right-left)*0.5-0.022,0.18,1.88),stone)
+	for row in range(3):
+		for col in range(3):
+			_box(self,Vector3(left+(col+0.5)*(right-left)/3.0,0.37+row*0.67,1.93),
+				Vector3((right-left)/3.0-0.035,0.61,0.10),stone)
+	_box(self,Vector3(middle,0.15,1.99),Vector3(right-left+0.08,0.19,0.18),stone_dark)
+	_box(self,Vector3(middle,top-0.25,1.97),Vector3(right-left-0.10,0.12,0.12),brass)
+	_box(self,Vector3(middle,1.25,2.03),Vector3(0.94,1.0,0.13),obsidian)
+	_rune(self,Vector3(middle,1.25,2.125),0,brass,0.34)
+	# Bright stone handholds and copper marks are in the environment.
+	for edge in [left,right]:
+		var inward := 1.0 if edge == left else -1.0
+		_box(self,Vector3(edge+inward*0.055,top-0.07,0),Vector3(0.11,0.14,3.84),sand)
+		for z in [-0.38,0.38]:
+			_box(self,Vector3(edge+inward*0.035,top-0.17,z),Vector3(0.10,0.09,0.27),brass)
+		_register_ledge(edge,top,inward)
+	# A subtle training marker replaces a screen-filling tutorial.
+	_label3d("GALERIE EFFONDRÉE",Vector3(middle,3.16,-0.75),Color("#e7d0a6"),28)
+
+func _make_counterweight() -> void:
+	# A real moving cart on a rail, behind the player's walk plane.
+	# Its state depends on reaching the marked receiver, not an interact flag.
+	var rail_center := (WEIGHT_MIN+WEIGHT_TARGET)*0.5
+	var rail_length := WEIGHT_TARGET-WEIGHT_MIN+1.05
+	_box(self,Vector3(rail_center,0.085,WEIGHT_Z),Vector3(rail_length,0.17,0.85),obsidian)
+	for z in [WEIGHT_Z-0.27,WEIGHT_Z+0.27]:
+		_box(self,Vector3(rail_center,0.21,z),Vector3(rail_length,0.08,0.075),brass)
+	for i in range(9):
+		_box(self,Vector3(WEIGHT_MIN-0.39+i*0.36,0.17,WEIGHT_Z),Vector3(0.08,0.09,0.74),stone)
+	pressure_plate = Node3D.new()
+	add_child(pressure_plate)
+	pressure_plate.position = Vector3(WEIGHT_TARGET,0.155,WEIGHT_Z)
+	_box(pressure_plate,Vector3.ZERO,Vector3(0.88,0.13,0.92),teal)
+	pressure_glyph = _box(pressure_plate,Vector3(0,0.12,0.46),Vector3(0.75,0.105,0.06),shine)
+	# Frame with exposed mechanism above and behind the counterweight.
+	_box(self,Vector3(WEIGHT_TARGET,0.82,-2.14),Vector3(1.05,1.64,0.27),stone_dark)
+	_box(self,Vector3(WEIGHT_TARGET,1.66,-2.13),Vector3(1.18,0.16,0.42),brass)
+	_torus(self,Vector3(WEIGHT_TARGET,1.31,-1.96),0.29,0.063,brass)
+	_cylinder(self,Vector3(WEIGHT_TARGET,1.31,-1.95),0.10,0.10,0.12,obsidian,12).rotation.x = PI/2.0
+	_box(self,Vector3(WEIGHT_TARGET+0.30,0.76,-1.94),Vector3(0.055,1.12,0.055),wood)
+	_label3d("CONTREPOIDS",Vector3(37.95,2.68,-0.78),Color("#e6d5aa"),30)
+	_label3d("SOCLE",Vector3(WEIGHT_TARGET,1.97,-1.70),Color("#97f4d0"),25)
+	counterweight = Node3D.new()
+	counterweight.name = "Counterweight"
+	add_child(counterweight)
+	counterweight.position = Vector3(WEIGHT_START,0.0,WEIGHT_Z)
+	_box(counterweight,Vector3(0,0.37,0),Vector3(0.92,0.20,0.86),obsidian)
+	_box(counterweight,Vector3(0,0.80,0),Vector3(0.76,0.76,0.74),stone)
+	_box(counterweight,Vector3(0,1.18,0),Vector3(0.86,0.14,0.82),brass)
+	_rune(counterweight,Vector3(0,0.84,0.39),2,brass,0.22)
+	for side in [-1,1]:
+		_box(counterweight,Vector3(side*0.48,0.81,0.32),Vector3(0.12,0.20,0.20),brass)
+		for z in [-0.33,0.33]:
+			var wheel := Node3D.new()
+			counterweight.add_child(wheel)
+			wheel.position = Vector3(side*0.29,0.27,z)
+			_cylinder(wheel,Vector3.ZERO,0.17,0.17,0.09,obsidian,16).rotation.x = PI/2.0
+			_cylinder(wheel,Vector3(0,0,0.055 if z>0 else -0.055),0.084,0.084,0.025,brass,12).rotation.x = PI/2.0
+			_box(wheel,Vector3(0,0,0.071 if z>0 else -0.071),Vector3(0.035,0.24,0.02),brass)
+			weight_wheels.append(wheel)
 
 func _add_masonry_detail() -> void:
 	fine_decor = Node3D.new()
@@ -875,6 +981,14 @@ func _toggle_fullscreen() -> void:
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if mode == DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 func _reset_game() -> void:
+	_clear_traversal()
+	weight_attached = false
+	weight_locked = false
+	weight_pull_offset = 0.0
+	counterweight.position.x = WEIGHT_START
+	for wheel in weight_wheels: wheel.rotation.z = 0.0
+	pressure_plate.position.y = 0.155
+	pressure_glyph.material_override = shine
 	crystal_found = false
 	echo_seen = false
 	bridge_open = false
@@ -946,11 +1060,14 @@ func _update_hud() -> void:
 		mission_label.text = "Examiner la relique"
 	elif not bridge_open:
 		mission_label.text = "Décoder l’écho et éveiller les trois stèles"
+	elif not weight_locked:
+		mission_label.text = "Au-delà des pièges : aligner le contrepoids"
 	elif not door_open:
-		mission_label.text = "Traverser les pièges et ouvrir l’observatoire"
+		mission_label.text = "Ouvrir l’observatoire"
 	else:
 		mission_label.text = "Rejoindre le cœur de l’observatoire"
-	mode_label.text = "Relique : %s  ·  Stèles : %d / 3  ·  Reprises : %d" % ["trouvée" if crystal_found else "à trouver",sequence.size(),respawns]
+	mode_label.text = "Relique : %s  ·  Stèles : %d/3  ·  Reprises : %d" % ["trouvée" if crystal_found else "à trouver",sequence.size(),respawns]
+	if bridge_open: mode_label.text += "  ·  Socle : " + ("activé" if weight_locked else "libre")
 
 func _nearest_rune() -> int:
 	for i in range(press_positions.size()):
@@ -959,19 +1076,35 @@ func _nearest_rune() -> int:
 	return -1
 
 func _context() -> void:
-	if not crystal_found and absf(player.position.x-2.5) < 1.45:
+	if traversal == "hang":
+		context_label.text = "SAUT — Se hisser  •  AGIR / E — Lâcher"
+	elif traversal == "climb":
+		context_label.text = "Escalade…"
+	elif weight_attached:
+		context_label.text = "◀ ▶ — Déplacer le contrepoids  •  AGIR / E — Relâcher"
+	elif not weight_locked and bridge_open and absf(player.position.x-counterweight.position.x)<0.98 and player.position.y<0.24:
+		context_label.text = "AGIR / E — Saisir le contrepoids"
+	elif not crystal_found and absf(player.position.x-2.5) < 1.45:
 		context_label.text = "AGIR / E — Examiner la relique"
 	elif _nearest_rune() >= 0 and not bridge_open:
 		context_label.text = "AGIR / E — Activer : " + SYMBOLS[_nearest_rune()]
-	elif absf(player.position.x-39.1) < 1.5 and not door_open:
-		context_label.text = "AGIR / E — Ouvrir le mécanisme"
+	elif absf(player.position.x-GATE_CONSOLE_X) < 0.88 and not door_open:
+		context_label.text = "AGIR / E — Ouvrir le mécanisme" if weight_locked else "Le socle du contrepoids doit être activé"
+	elif player.position.x>3.0 and player.position.x<5.05 and player.position.y<0.3:
+		context_label.text = "SAUT vers le rebord clair, puis SAUT pour se hisser"
 	elif door_open and absf(player.position.x-45.1) < 1.6:
 		context_label.text = "AGIR / E — Écouter l’observatoire"
 	else:
 		context_label.text = "" if not crystal_found else ("ÉCHO / R — Interroger la relique" if not bridge_open else "")
 
 func _interact() -> void:
-	if not crystal_found and absf(player.position.x-2.5) < 1.45:
+	if weight_attached:
+		weight_attached = false
+	elif not weight_locked and bridge_open and absf(player.position.x-counterweight.position.x) < 0.98 and player.is_on_floor() and player.position.y<0.24:
+		weight_attached = true
+		weight_pull_offset = counterweight.position.x-player.position.x
+		_message("Inès : Je dois aligner ce poids avec le socle gravé.")
+	elif not crystal_found and absf(player.position.x-2.5) < 1.45:
 		crystal_found = true
 		crystal.hide()
 		_message("Une inscription apparaît : « Ce qui fut soleil devient lune, puis regard. »",5)
@@ -980,11 +1113,13 @@ func _interact() -> void:
 			_message("Il manque une source d’énergie. Retourne à l’autel.")
 		else:
 			_activate_rune(_nearest_rune())
-	elif absf(player.position.x-39.1) < 1.5 and not door_open:
-		if bridge_open:
+	elif absf(player.position.x-GATE_CONSOLE_X) < 0.88 and not door_open:
+		if bridge_open and weight_locked:
 			door_open = true
 			gate_body.collision_layer = 0
-			_message("Le mécanisme se déverrouille.")
+			_message("Le contrepoids libère l’engrenage. La porte s’ouvre !")
+		else:
+			_message("Le mécanisme attend la pression du contrepoids.")
 	elif door_open and absf(player.position.x-45.1) < 1.6:
 		completed = true
 		_update_hud()
@@ -1016,14 +1151,132 @@ func _echo() -> void:
 	echo_seen = true
 	echo_panel.visible = not echo_panel.visible
 	echo_label.text = "ÉCHO DE LA PIERRE\nSoleil → Lune → Œil"
-	if bridge_open: echo_label.text = "Écho stabilisé. L’observatoire est proche."
+	if bridge_open:
+		echo_label.text = "Mémoire du mécanisme : le socle doit porter le contrepoids." if not weight_locked else "Écho stabilisé. L’observatoire est proche."
 
 func _respawn() -> void:
+	_clear_traversal()
+	weight_attached = false
 	respawns += 1
 	player.position = checkpoint
 	player.velocity = Vector3.ZERO
 	_message("Inès reprend son souffle au dernier repère.",2.5)
 	_update_hud()
+
+func _clear_traversal() -> void:
+	traversal = "free"
+	grip_cooldown = 0.0
+	coyote_time = 0.0
+	jump_buffer = 0.0
+	climb_elapsed = 0.0
+	if is_instance_valid(character_visual): character_visual.capture_pose(false)
+
+func _try_grip(move: float) -> bool:
+	if grip_cooldown>0.0 or player.is_on_floor() or absf(move)<0.15 or weight_attached:
+		return false
+	for edge in ledges:
+		var inward := edge.z
+		var distance := (edge.x-player.position.x)*inward
+		var reach := edge.y-player.position.y
+		# Must actually approach this particular face while airborne.
+		if move*inward<=0.15 or distance<0.27 or distance>0.52 or reach<1.10 or reach>GRIP_HEIGHT+0.10:
+			continue
+		var anchor := Vector3(edge.x-inward*GRIP_OFFSET,edge.y-GRIP_HEIGHT,0)
+		var offset := anchor-player.position
+		# Respect capsule clearance; do not snap through adjacent collision.
+		if player.test_move(player.global_transform,offset):
+			continue
+		_begin_hang(edge)
+		return true
+	return false
+
+func _begin_hang(edge: Vector3) -> void:
+	grip_edge = edge
+	facing = edge.z
+	traversal = "hang"
+	weight_attached = false
+	jump_buffer = 0.0
+	coyote_time = 0.0
+	player.position = Vector3(edge.x-facing*GRIP_OFFSET,edge.y-GRIP_HEIGHT,0)
+	player.velocity = Vector3.ZERO
+	figure.rotation.y = PI*0.5*facing
+	character_visual.hang_pose(0.0)
+
+func _release_grip() -> void:
+	traversal = "free"
+	grip_cooldown = 0.42
+	jump_buffer = 0.0
+	coyote_time = 0.0
+	player.velocity = Vector3(-grip_edge.z*1.35,-0.8,0)
+
+func _start_mantle() -> bool:
+	climb_start = player.position
+	climb_high = Vector3(climb_start.x,grip_edge.y+0.09,0)
+	climb_end = Vector3(grip_edge.x+grip_edge.z*0.50,climb_high.y,0)
+	# Two swept capsule segments: up outside the face, then across the lip.
+	if player.test_move(player.global_transform,climb_high-climb_start):
+		return false
+	var high_transform := player.global_transform
+	high_transform.origin += climb_high-climb_start
+	if player.test_move(high_transform,climb_end-climb_high):
+		return false
+	traversal = "climb"
+	climb_elapsed = 0.0
+	player.velocity = Vector3.ZERO
+	return true
+
+func _update_traversal(delta: float, move: float, jump: bool, act: bool) -> void:
+	if traversal == "hang":
+		player.velocity = Vector3.ZERO
+		character_visual.hang_pose(0.0)
+		if act or move*grip_edge.z < -0.45:
+			_release_grip()
+		elif jump and not _start_mantle():
+			_message("Pas assez de place pour se hisser.")
+		return
+	climb_elapsed = minf(CLIMB_DURATION,climb_elapsed+delta)
+	var progress := climb_elapsed/CLIMB_DURATION
+	var desired: Vector3
+	if progress < 0.68:
+		desired = climb_start.lerp(climb_high,smoothstep(0.0,0.68,progress))
+	else:
+		desired = climb_high.lerp(climb_end,smoothstep(0.68,1.0,progress))
+	var motion := desired-player.position
+	if motion.length_squared()>0.0000001 and player.move_and_collide(motion) != null:
+		_release_grip()
+		return
+	character_visual.hang_pose(progress)
+	if progress>=1.0:
+		traversal = "free"
+		player.velocity = Vector3.ZERO
+		grip_cooldown = 0.28
+		character_visual.capture_pose(false)
+
+func _set_weight_x(x: float) -> void:
+	var old := counterweight.position.x
+	counterweight.position.x = clampf(x,WEIGHT_MIN,WEIGHT_TARGET)
+	for wheel in weight_wheels: wheel.rotation.z -= (counterweight.position.x-old)/0.17
+
+func _lock_weight() -> void:
+	_set_weight_x(WEIGHT_TARGET)
+	weight_locked = true
+	weight_attached = false
+	pressure_glyph.material_override = glyph_active
+	_message("Le socle s’enfonce et l’engrenage se déverrouille !",5.0)
+	_update_hud()
+
+func _update_weight(delta: float) -> void:
+	if weight_attached:
+		if not player.is_on_floor() or player.position.y>0.24:
+			weight_attached = false
+		else:
+			_set_weight_x(player.position.x+weight_pull_offset)
+			if absf(counterweight.position.x-WEIGHT_TARGET)<0.085:
+				_lock_weight()
+			elif absf(player.position.x-counterweight.position.x)>1.05:
+				# Rail limit: release rather than magnetically stretching the arms.
+				weight_attached = false
+	pressure_plate.position.y = move_toward(pressure_plate.position.y,0.075 if weight_locked else 0.155,delta*0.35)
 
 func _physics_process(delta: float) -> void:
 	elapsed += delta
@@ -1042,7 +1295,9 @@ func _physics_process(delta: float) -> void:
 		_start_game()
 		return
 	if state != "playing":
-		character_visual.animate(0.0,0.0,true,delta)
+		if traversal == "hang": character_visual.hang_pose(0.0)
+		elif traversal == "climb": character_visual.hang_pose(climb_elapsed/CLIMB_DURATION)
+		else: character_visual.animate(0.0,0.0,true,delta)
 		if is_instance_valid(vr_stage):
 			if xr_input["jump"]:
 				_continue_game()
@@ -1064,24 +1319,47 @@ func _physics_process(delta: float) -> void:
 	touch_jump = false
 	touch_action = false
 	touch_echo = false
-	player.velocity.x = move_toward(player.velocity.x,move*WALK_SPEED,delta*25.0)
-	player.velocity.z = 0
-	if not player.is_on_floor(): player.velocity.y -= GRAVITY*delta
-	elif jump: player.velocity.y = JUMP_SPEED
-	player.move_and_slide()
-	player.position.z = 0.0
-	player.position.x = maxf(player.position.x,-8.25)
-	if player.position.y < -3.4:
-		_respawn()
-	if player.position.x > 10.8 and player.position.x < 20.7 and player.is_on_floor():
-		checkpoint = MID
-	if player.position.x > 28.7 and player.position.x < 30.6 and player.is_on_floor():
-		checkpoint = Vector3(29.5,0.08,0)
-	if player.position.x > 37.2 and player.position.x < 39.9 and player.is_on_floor():
-		checkpoint = Vector3(37.5,0.08,0)
-	if absf(move) > 0.05: facing = signf(move)
-	figure.rotation.y = lerp_angle(figure.rotation.y,PI*0.40*facing,delta*13.0)
-	character_visual.animate(player.velocity.x,player.velocity.y,player.is_on_floor(),delta)
+	grip_cooldown = maxf(0.0,grip_cooldown-delta)
+	if traversal != "free":
+		_update_traversal(delta,move,jump,act)
+		act = false
+	else:
+		if jump:
+			jump_buffer = 0.12
+			weight_attached = false
+		else: jump_buffer = maxf(0.0,jump_buffer-delta)
+		if player.is_on_floor(): coyote_time = 0.10
+		else: coyote_time = maxf(0.0,coyote_time-delta)
+		player.velocity.x = move_toward(player.velocity.x,move*(2.15 if weight_attached else WALK_SPEED),delta*25.0)
+		player.velocity.z = 0
+		if not player.is_on_floor(): player.velocity.y -= GRAVITY*delta
+		if jump_buffer>0.0 and coyote_time>0.0:
+			player.velocity.y = JUMP_SPEED
+			jump_buffer = 0.0
+			coyote_time = 0.0
+		player.move_and_slide()
+		player.position.z = 0.0
+		player.position.x = maxf(player.position.x,-8.25)
+		if player.position.y < -3.4:
+			_respawn()
+		_try_grip(move)
+		if traversal == "free":
+			if absf(move)>0.05: facing = signf(move)
+			figure.rotation.y = lerp_angle(figure.rotation.y,PI*0.40*facing,delta*13.0)
+			character_visual.animate(player.velocity.x,player.velocity.y,player.is_on_floor(),delta)
+			if weight_attached:
+				var handle_side := signf(counterweight.position.x-player.position.x)
+				if absf(handle_side)<0.1: handle_side = facing
+				figure.rotation.y = lerp_angle(figure.rotation.y,PI*0.73*handle_side,delta*13.0)
+				character_visual.push_pose()
+	if traversal == "free":
+		if player.position.x > 10.8 and player.position.x < 20.7 and player.is_on_floor():
+			checkpoint = MID
+		if player.position.x > 28.7 and player.position.x < 30.6 and player.is_on_floor():
+			checkpoint = Vector3(29.5,0.08,0)
+		if player.position.x > 37.2 and player.position.x < 39.9 and player.is_on_floor():
+			checkpoint = Vector3(37.5,0.08,0)
+	_update_weight(delta)
 	if bridge_open: bridge.position.y = move_toward(bridge.position.y,0.0,delta*2.2)
 	if door_open: gate.position.y = move_toward(gate.position.y,4.7,delta*2.8)
 	for i in range(hazards.size()):
@@ -1098,7 +1376,7 @@ func _physics_process(delta: float) -> void:
 		hint_time -= delta
 		if hint_time <= 0: story_label.text = ""
 	_context()
-	if act: _interact()
+	if act and traversal == "free": _interact()
 	if echo: _echo()
 
 func _run_self_test() -> void:
@@ -1125,6 +1403,70 @@ func _run_self_test() -> void:
 	assert(crystal_found and not crystal.visible)
 	_echo()
 	assert(echo_seen and echo_panel.visible)
+	# Exercise the new high wall using the normal move and touch jump inputs.
+	player.position = Vector3(3.75,0.08,0)
+	player.velocity = Vector3.ZERO
+	for frame in range(10): await get_tree().physics_frame
+	_touch_press("right",true)
+	_touch_press("jump",true)
+	for frame in range(85):
+		await get_tree().physics_frame
+		if traversal == "hang": break
+	_touch_press("right",false)
+	print("GRIP: ",traversal," @ ",player.position)
+	assert(traversal == "hang" and is_equal_approx(grip_edge.y,2.42))
+	assert(character_visual.shoulder[0].rotation.x < -2.0)
+	var held_position := player.position
+	for frame in range(8): await get_tree().physics_frame
+	assert(player.position.distance_to(held_position)<0.01)
+	# Drop using the exact touchscreen action, then recover with another jump.
+	_touch_press("interact",true)
+	for frame in range(8): await get_tree().physics_frame
+	assert(traversal == "free" and player.position.y < held_position.y)
+	player.position = Vector3(3.75,0.08,0)
+	player.velocity = Vector3.ZERO
+	for frame in range(32): await get_tree().physics_frame
+	_touch_press("right",true)
+	_touch_press("jump",true)
+	for frame in range(85):
+		await get_tree().physics_frame
+		if traversal == "hang": break
+	_touch_press("right",false)
+	assert(traversal == "hang")
+	_touch_press("jump",true)
+	for frame in range(58): await get_tree().physics_frame
+	print("MANTLE: ",traversal," @ ",player.position)
+	assert(traversal == "free" and player.is_on_floor())
+	assert(player.position.y > 2.34 and player.position.x>5.55)
+	# Reach the other side of the original ravine with a jump from the cap.
+	_touch_press("right",true)
+	for frame in range(14): await get_tree().physics_frame
+	_touch_press("jump",true)
+	for frame in range(64):
+		await get_tree().physics_frame
+		if traversal == "hang":
+			_touch_press("jump",true)
+			break
+	_touch_press("right",false)
+	for frame in range(65): await get_tree().physics_frame
+	print("RAVINE: ",traversal," @ ",player.position)
+	assert(player.position.x>10.2 and player.position.y>-0.1 and player.is_on_floor())
+	# A short jump can be rescued by catching the actual far lip from below.
+	player.position = Vector3(9.55,-0.65,0)
+	player.velocity = Vector3(2.0,-0.5,0)
+	_touch_press("right",true)
+	for frame in range(22):
+		await get_tree().physics_frame
+		if traversal == "hang": break
+	_touch_press("right",false)
+	assert(traversal == "hang" and is_equal_approx(grip_edge.x,10.2))
+	_show_menu("pause")
+	for frame in range(5): await get_tree().physics_frame
+	assert(traversal == "hang")
+	_start_game()
+	_touch_press("jump",true)
+	for frame in range(60): await get_tree().physics_frame
+	assert(traversal == "free" and player.is_on_floor() and player.position.x>10.5)
 	_activate_rune(0)
 	assert(sequence.is_empty())
 	for i in SOLUTION: _activate_rune(i)
@@ -1134,16 +1476,47 @@ func _run_self_test() -> void:
 	player.velocity = Vector3.ZERO
 	for frame in range(20): await get_tree().physics_frame
 	assert(player.is_on_floor() and player.position.y > -0.5)
-	player.position = Vector3(39.1,0.1,0)
+	# The gate cannot be opened before the cart really reaches the receiver.
+	player.position = Vector3(GATE_CONSOLE_X,0.08,0)
 	player.velocity = Vector3.ZERO
+	for frame in range(10): await get_tree().physics_frame
+	_interact()
+	assert(not door_open and gate_body.collision_layer == 1)
+	player.position = Vector3(37.0,0.08,0)
+	player.velocity = Vector3.ZERO
+	for frame in range(12): await get_tree().physics_frame
+	_touch_press("interact",true)
+	for frame in range(3): await get_tree().physics_frame
+	assert(weight_attached and not weight_locked)
+	_touch_press("right",true)
+	for frame in range(20): await get_tree().physics_frame
+	_touch_press("right",false)
+	_touch_press("interact",true)
+	for frame in range(4): await get_tree().physics_frame
+	assert(not weight_attached and not weight_locked and counterweight.position.x>WEIGHT_START)
+	_touch_press("interact",true)
+	for frame in range(4): await get_tree().physics_frame
+	assert(weight_attached)
+	_touch_press("right",true)
+	for frame in range(95):
+		await get_tree().physics_frame
+		if weight_locked: break
+	_touch_press("right",false)
+	print("COUNTERWEIGHT: ",counterweight.position.x," locked=",weight_locked)
+	assert(weight_locked and not weight_attached and is_equal_approx(counterweight.position.x,WEIGHT_TARGET))
+	assert(pressure_glyph.material_override == glyph_active)
+	player.position = Vector3(GATE_CONSOLE_X,0.08,0)
+	player.velocity = Vector3.ZERO
+	for frame in range(10): await get_tree().physics_frame
 	_interact()
 	assert(door_open and gate_body.collision_layer == 0)
 	player.position = Vector3(45.1,0.1,0)
 	_interact()
 	assert(completed and state == "complete")
 	_reset_game()
-	assert(not completed and not bridge_open and not crystal_found)
-	print("SELF_TEST_OK: sol, mouvement, saut tactile, relique, echo, mauvais ordre, séquence, collision passerelle, porte, fin, reset")
+	assert(not completed and not bridge_open and not crystal_found and not weight_locked and traversal == "free")
+	assert(is_equal_approx(counterweight.position.x,WEIGHT_START))
+	print("SELF_TEST_OK: sol, mouvement, saut tactile, prise de rebord, lâcher, escalade, ravin, relique, echo, séquence, passerelle, contrepoids, porte verrouillée, fin, reset")
 	get_tree().quit()
 
 # Capture the actual render from the viewport, at representative points in the
@@ -1176,6 +1549,17 @@ func _capture_screenshots() -> void:
 	if await _capture_frame(output, "02_autel.png"): count += 1
 	_capture_position(2.5)
 	_interact()
+	# Show the same hang state used by the normal movement logic.
+	_begin_hang(ledges[0])
+	camera.position = Vector3(5.4,3.0,8.7)
+	camera.rotation_degrees = Vector3(-6,0,0)
+	camera.fov = 38.0
+	_context()
+	if await _capture_frame(output,"11_accrochage.png"): count += 1
+	_clear_traversal()
+	camera.position.z = 13.3
+	camera.fov = 34.0
+	camera.rotation_degrees = Vector3(-7,0,0)
 	_capture_position(14.45)
 	_echo()
 	_context()
@@ -1193,7 +1577,20 @@ func _capture_screenshots() -> void:
 		hazard.position.y = 0.03
 	_context()
 	if await _capture_frame(output, "05_pieges.png"): count += 1
-	_capture_position(39.1)
+	_capture_position(38.1)
+	_set_weight_x(38.68)
+	weight_attached = true
+	figure.rotation.y = PI*0.73
+	character_visual.push_pose()
+	_message("Inès : Je dois aligner ce poids avec le socle gravé.")
+	camera.position = Vector3(38.8,3.12,9.7)
+	camera.fov = 38.0
+	_context()
+	if await _capture_frame(output,"12_contrepoids.png"): count += 1
+	_lock_weight()
+	camera.position.z = 13.3
+	camera.fov = 34.0
+	_capture_position(GATE_CONSOLE_X)
 	_interact()
 	gate.position.y = 4.7
 	_capture_position(43.2)
@@ -1211,8 +1608,8 @@ func _capture_screenshots() -> void:
 	for child in get_children():
 		if child is Label3D and child.text == "RELIQUE": child.hide()
 	if await _capture_frame(output,"10_ines_detail.png"): count += 1
-	print("SCREENSHOTS_SAVED: %d/7" % count)
-	get_tree().quit(0 if count == 7 else 1)
+	print("SCREENSHOTS_SAVED: %d/9" % count)
+	get_tree().quit(0 if count == 9 else 1)
 
 func _capture_position(x: float, y: float = 0.08) -> void:
 	player.position = Vector3(x,y,0)
@@ -1280,6 +1677,16 @@ func _run_vr_self_test() -> void:
 	_start_game()
 	vr_stage._update_board()
 	assert(vr_stage.board_mission.text.contains("relique"))
+	_begin_hang(ledges[0])
+	_context()
+	vr_stage._update_board()
+	assert(vr_stage.board_context.text.contains("A — Se hisser") and vr_stage.board_context.text.contains("X / GÂCHETTE"))
+	_clear_traversal()
+	weight_attached = true
+	_context()
+	vr_stage._update_board()
+	assert(vr_stage.board_context.text.contains("Stick G") and vr_stage.board_context.text.contains("Relâcher"))
+	weight_attached = false
 	_show_menu("pause")
 	vr_stage._update_board()
 	assert(vr_stage.board_mission.text == "PAUSE")
@@ -1319,12 +1726,22 @@ func _capture_vr_preview() -> void:
 		_activate_rune(symbol)
 	bridge.position.y = 0.0
 	_update_hud()
-	_capture_position(39.1)
+	_capture_position(38.1)
+	_set_weight_x(38.68)
+	weight_attached = true
+	figure.rotation.y = PI*0.73
+	character_visual.push_pose()
+	_message("Inès : Je dois aligner ce poids avec le socle gravé.")
+	_context()
+	vr_stage.place_preview(38.1)
+	if await _capture_frame(output,"13_pcvr_contrepoids_apercu.png"): count += 1
+	_lock_weight()
+	_capture_position(GATE_CONSOLE_X)
 	_interact()
 	gate.position.y = 4.7
 	_capture_position(43.2)
 	_context()
 	vr_stage.place_preview(43.2)
 	if await _capture_frame(output, "09_pcvr_observatoire_apercu.png"): count += 1
-	print("VR_PREVIEWS_SAVED: %d/3" % count)
-	get_tree().quit(0 if count == 3 else 1)
+	print("VR_PREVIEWS_SAVED: %d/4" % count)
+	get_tree().quit(0 if count == 4 else 1)

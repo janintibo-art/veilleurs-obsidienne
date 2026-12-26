@@ -1,4 +1,4 @@
-# Les Veilleurs d’Obsidienne — V6
+# Les Veilleurs d’Obsidienne — V7
 
 Jeu d’aventure et de plateforme cinématique 2,5D original. Godot 4.8, GDScript,
 géométrie et matériaux 3D construits pour ce projet, aucune ressource extraite
@@ -95,7 +95,7 @@ première version VR, pas encore un jeu en vue subjective.
 ### Sur le Quest 3
 1. Sur le PC, connecter le casque par Quest Link/Air Link (ou un runtime
    OpenXR PC compatible, correctement sélectionné comme runtime actif).
-2. Depuis GitHub Actions, récupérer l'artifact **Veilleurs_Obsidienne_PC_VR_v6**,
+2. Depuis GitHub Actions, récupérer l'artifact **Veilleurs_Obsidienne_PC_VR_v7**,
    le décompresser dans un répertoire Windows.
 3. Avec la session PC VR déjà active, lancer **VeilleursObsidienne_PC_VR.exe**.
 4. Appuyer sur A sur la manette droite pour commencer. Recentrer au besoin avec
@@ -150,3 +150,37 @@ Aucun abonnement ni service tiers payant n'est nécessaire au jeu.
   1920 × 1080. Les images du casque et les performances réelles restent
   à valider sur matériel.
 - GitHub Actions : quatre jobs indépendants, artifacts suffixés `_v6`.
+
+
+## V7 — Escalade et mécanisme du contrepoids
+
+- Une galerie effondrée (2,42 m au-dessus du sol) s'interpose avant le premier
+  ravin. Sauter en direction du rebord clair pour s'accrocher automatiquement,
+  puis appuyer à nouveau sur Saut pour se hisser. Action ou direction opposée
+  permet de lâcher. Les lèvres du ravin peuvent aussi être rattrapées lorsque
+  le saut est trop court. Une petite tolérance de saut (100 ms après avoir
+  quitté le sol, 120 ms avant de toucher le sol) facilite les commandes.
+- L'accrochage exige une approche aérienne et une distance compatible avec le
+  rebord. La remontée utilise deux déplacements successifs du même corps à
+  capsule, testés contre les collisions ; pas de traversée volontaire du mur.
+  Les bras, genoux et torse suivent l'état d'escalade. Les poses restent
+  procédurales, sans animation de capture de mouvement ni IK complète.
+- Après les stèles et les pièges, rejoindre le contrepoids (près de la porte),
+  appuyer sur Action pour le saisir, puis marcher jusqu'au socle. Le mécanisme
+  s'active seulement lorsque le chariot arrive sur le socle. L'observatoire
+  reste verrouillé avant cette étape. Action relâche le chariot ; le saut et
+  la réapparition le relâchent également. Le chariot se déplace sur un rail
+  visible derrière la ligne de marche, et n'est pas un objet librement poussé
+  par le moteur physique. Le contrepoids verrouillé survit aux réapparitions,
+  mais un nouveau prologue réinitialise naturellement le mécanisme.
+- PC : Espace pour s'accrocher / se hisser, E pour lâcher ou saisir.
+  Android : mêmes actions avec SAUT et AGIR. Manette / PC VR : A et X ou
+  gâchette (PC VR). Aucun nouveau bouton n'est nécessaire.
+- Test automatisé : course, saut tactile, prise de rebord, lâcher et reprise,
+  franchissement de galerie, rattrapage du ravin et pause à mi-escalade,
+  relique et stèles, passerelle, refus de la porte avant le poids, déplacement
+  puis activation du contrepoids, ouverture et fin, remise à zéro.
+- Captures V7 : neuf vues écran et quatre aperçus PC VR mono, réellement
+  rendus sous Godot en 1920 × 1080. Les vues de la VR ne sont pas des captures
+  dans un casque. Les exports binaires et performances des appareils réels
+  restent à valider via GitHub puis sur Windows, Android et Quest 3.

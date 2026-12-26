@@ -215,10 +215,12 @@ func _update_board() -> void:
 			board_help.text = "Une voix du futur murmure sous la pierre."
 		_:
 			board_mission.text = str(game.mission_label.text)
-			if game.echo_panel.visible:
+			if str(game.traversal) != "free" or bool(game.weight_attached):
+				board_context.text = str(game.context_label.text).replace("AGIR / E","X / GÂCHETTE").replace("SAUT","A").replace("◀ ▶","Stick G")
+			elif game.echo_panel.visible:
 				board_context.text = str(game.echo_label.text).replace("\n"," — ")
 			elif not str(game.context_label.text).is_empty():
-				board_context.text = str(game.context_label.text).replace("AGIR / E","X / GÂCHETTE").replace("ÉCHO / R","Y / ÉCHO")
+				board_context.text = str(game.context_label.text).replace("AGIR / E","X / GÂCHETTE").replace("ÉCHO / R","Y / ÉCHO").replace("SAUT","A")
 			elif not str(game.story_label.text).is_empty():
 				board_context.text = str(game.story_label.text)
 			else:
