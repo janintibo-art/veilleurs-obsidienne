@@ -1,4 +1,4 @@
-# Les Veilleurs d’Obsidienne — V7
+# Les Veilleurs d’Obsidienne — V8
 
 Jeu d’aventure et de plateforme cinématique 2,5D original. Godot 4.8, GDScript,
 géométrie et matériaux 3D construits pour ce projet, aucune ressource extraite
@@ -95,7 +95,7 @@ première version VR, pas encore un jeu en vue subjective.
 ### Sur le Quest 3
 1. Sur le PC, connecter le casque par Quest Link/Air Link (ou un runtime
    OpenXR PC compatible, correctement sélectionné comme runtime actif).
-2. Depuis GitHub Actions, récupérer l'artifact **Veilleurs_Obsidienne_PC_VR_v7**,
+2. Depuis GitHub Actions, récupérer l'artifact **Veilleurs_Obsidienne_PC_VR_v8**,
    le décompresser dans un répertoire Windows.
 3. Avec la session PC VR déjà active, lancer **VeilleursObsidienne_PC_VR.exe**.
 4. Appuyer sur A sur la manette droite pour commencer. Recentrer au besoin avec
@@ -184,3 +184,50 @@ Aucun abonnement ni service tiers payant n'est nécessaire au jeu.
   rendus sous Godot en 1920 × 1080. Les vues de la VR ne sont pas des captures
   dans un casque. Les exports binaires et performances des appareils réels
   restent à valider via GitHub puis sur Windows, Android et Quest 3.
+
+
+## V8 — Chapitre I : La chambre des résonances
+
+L'observatoire n'est plus la fin de la partie. Il révèle une voix impossible
+et ouvre l'accès à une nouvelle salle qui prolonge le temple d'environ
+22 mètres. Le chapitre se termine devant le cœur de mémoire, qui révèle une
+carte mystérieuse et prépare la suite.
+
+### Énigme optique
+- Trois cadrans au sol orientent les miroirs I, II et III. Action (E / X /
+  AGIR) fait pivoter le miroir de 45° à chaque pression. Les quatre positions
+  (horizontale, montante, verticale et descendante) possèdent une véritable
+  orientation visible.
+- Le rayon est calculé dans le plan de la salle : il frappe le point le plus
+  proche, se réfléchit selon le miroir et repart. Les boucles sont bornées.
+  Le récepteur n'accepte que le rayon arrivant du haut après avoir suivi les
+  trois miroirs. Une fois la bonne trajectoire établie, le rayon change de
+  couleur et la porte se soulève. Le faisceau est une simulation optique
+  discrète, pas un lancer de rayons photoréaliste.
+- Une inscription explique la logique ; elle n'est pas obligatoire pour
+  résoudre l'énigme. La caméra PC/Android élargit progressivement sa vue
+  pour cadrer l'ensemble de la machine.
+- La salle reçoit un panneau monumental, des anneaux métalliques, des
+  cadrans, des pierres froides et une carte stellaire. Les collisions de
+  l'entrée et de la sortie suivent la montée des portes.
+
+### Carnet d'Inès
+- PC : J ou bouton Journal en haut à droite.
+- Android : bouton Journal ; boutons Précédent/Suivant et Fermer.
+- Manette et PC VR : clic stick gauche. Dans le casque, A = page suivante,
+  X = précédente, B ou clic stick gauche = fermer ; le carnet est rendu
+  dans le monde 3D. Le clic stick droit conserve le recentrage.
+- Les notes enregistrent automatiquement les découvertes, sans doublons :
+  relique, stèles, contrepoids, voix de l'observatoire, inscription et mémoire.
+  Le carnet fige le jeu pendant sa lecture. Il est conservé pendant les
+  réapparitions, mais uniquement pour la partie en cours : pas encore de
+  sauvegarde de progression entre les sessions.
+
+### Vérifications
+Le test Godot conserve tout le parcours V7 et vérifie aussi la lecture de
+l'inscription, les pages et la pause du carnet, les 64 combinaisons possibles
+des trois miroirs (une seule valide), l'ouverture de la dernière porte et
+la conclusion du chapitre. Les aperçus PC VR incluent le carnet 3D.
+GitHub Actions produit désormais 12 captures écran et 6 aperçus VR mono
+(1920 × 1080), ainsi que les trois exports habituels. Le rendu sur mobile
+réel, sur PC RTX et en stéréoscopie Quest reste à mesurer.

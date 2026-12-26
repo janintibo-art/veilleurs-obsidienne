@@ -79,3 +79,14 @@ du contrepoids sur rail : aligner le chariot et le socle pour déverrouiller
 l'observatoire. Prologue et logique des stèles conservés. Les prochaines
 étapes sont le journal des indices, une salle nouvelle et des animations plus
 naturelles, ainsi que l'enrichissement des ambiances sonores originales.
+
+
+## V8 — Chapitre I, chambre des résonances
+La voix enregistrée par l'observatoire ouvre une nouvelle salle. Trois
+miroirs réglables réfléchissent le rayon discret selon leurs angles ; seul
+un trajet correct alimente le récepteur et libère la porte du cœur de mémoire.
+Une inscription et le carnet d'Inès enrichissent l'enquête. La carte finale
+révèle le nom d'Inès et un autre sanctuaire. Le carnet fonctionne sur PC,
+Android et PC VR, conserve les notes de la partie et suspend les déplacements.
+Suite proposée : ajouter sauvegardes/points de reprise entre sessions, un
+second lieu visuellement différent et des ambiances sonores originales.

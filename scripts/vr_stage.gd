@@ -136,15 +136,15 @@ func _build_gallery() -> void:
 	var metal_mat: Material = game.obsidian
 	var brass_mat: Material = game.brass
 	# Standing/seated observer floor, separate from the character's walkway.
-	_gallery_box(Vector3(20,ORIGIN_HEIGHT-0.18,10.05),Vector3(72,0.36,9.3),stone_mat)
-	_gallery_box(Vector3(20,ORIGIN_HEIGHT+0.035,5.45),Vector3(72,0.075,0.20),brass_mat)
+	_gallery_box(Vector3(31,ORIGIN_HEIGHT-0.18,10.05),Vector3(94,0.36,9.3),stone_mat)
+	_gallery_box(Vector3(31,ORIGIN_HEIGHT+0.035,5.45),Vector3(94,0.075,0.20),brass_mat)
 	# Recessed gallery ceiling and back wall enclose the 360° scene.
-	_gallery_box(Vector3(20,9.1,2.0),Vector3(74,0.45,26.0),stone_mat)
-	_gallery_box(Vector3(20,4.7,14.4),Vector3(74,9.5,0.7),stone_mat)
+	_gallery_box(Vector3(31,9.1,2.0),Vector3(96,0.45,26.0),stone_mat)
+	_gallery_box(Vector3(31,4.7,14.4),Vector3(96,9.5,0.7),stone_mat)
 	_gallery_box(Vector3(-16.9,4.7,2.0),Vector3(0.7,9.5,26.0),stone_mat)
-	_gallery_box(Vector3(56.9,4.7,2.0),Vector3(0.7,9.5,26.0),stone_mat)
-	_gallery_box(Vector3(20,4.6,-12.7),Vector3(74,9.6,0.6),stone_mat)
-	for i in range(10):
+	_gallery_box(Vector3(78.9,4.7,2.0),Vector3(0.7,9.5,26.0),stone_mat)
+	_gallery_box(Vector3(31,4.6,-12.7),Vector3(96,9.6,0.6),stone_mat)
+	for i in range(13):
 		var x := -13.6+7.4*i
 		_gallery_box(Vector3(x,4.7,13.8),Vector3(0.55,9.4,0.5),metal_mat)
 		_gallery_box(Vector3(x,0.85,5.5),Vector3(0.22,0.58,0.22),metal_mat)
@@ -209,10 +209,16 @@ func _update_board() -> void:
 			board_mission.text = "PAUSE"
 			board_context.text = "A ou B : reprendre  •  X : recommencer"
 			board_help.text = "Le monde reste immobile. Tourne la tête pour explorer."
+		"journal":
+			var note: Dictionary = game.journal_entries[game.journal_index]
+			board_title.text = "CARNET D’INÈS     %d / %d" % [game.journal_index+1,game.journal_entries.size()]
+			board_mission.text = str(note["title"])
+			board_context.text = str(note["body"])
+			board_help.text = "X : précédent  •  A : suivant  •  clic stick G ou B : fermer"
 		"complete":
-			board_mission.text = "Le signal s’est éveillé — prologue terminé"
+			board_mission.text = "La mémoire s’est ouverte — chapitre I terminé"
 			board_context.text = "A : rejouer"
-			board_help.text = "Une voix du futur murmure sous la pierre."
+			board_help.text = "Le nom d’Inès figure sur une carte ancienne."
 		_:
 			board_mission.text = str(game.mission_label.text)
 			if str(game.traversal) != "free" or bool(game.weight_attached):
@@ -225,10 +231,28 @@ func _update_board() -> void:
 				board_context.text = str(game.story_label.text)
 			else:
 				board_context.text = str(game.mode_label.text)
-			board_help.text = "Stick G : marcher  •  A : saut  •  X/gâchette : agir  •  Y : écho  •  B : pause"
+			board_help.text = "Stick G : marcher  •  A : saut  •  X/gâchette : agir  •  Y : écho  •  clic stick G : carnet  •  B : pause"
 	if not tracking_notice.is_empty():
 		board_help.text = tracking_notice
 	# Keep long text inside the physical board without moving the text baseline.
+	if str(game.state) == "journal":
+		for n in [board.get_child(0),board.get_child(1)]: n.scale.y = 2.2
+		board_title.position.y = 0.79
+		board_mission.position.y = 0.49
+		board_context.position.y = -0.02
+		board_help.position.y = -0.76
+		board_context.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		board_context.width = 1100.0
+		board_context.font_size = 27
+		board_context.line_spacing = 0
+		board_mission.font_size = 32
+		return
+	for n in [board.get_child(0),board.get_child(1)]: n.scale.y = 1.0
+	board_title.position.y = 0.31
+	board_mission.position.y = 0.105
+	board_context.position.y = -0.12
+	board_help.position.y = -0.32
+	board_context.autowrap_mode = TextServer.AUTOWRAP_OFF
 	board_mission.font_size = mini(38, int(1450.0 / maxf(1.0, board_mission.text.length()) * 1.45))
 	board_context.font_size = mini(30, int(1450.0 / maxf(1.0, board_context.text.length()) * 1.45))
 	board_mission.font_size = maxi(16, board_mission.font_size)
@@ -257,7 +281,7 @@ func _edge(name: String, value: bool) -> bool:
 	return pressed
 
 func poll_input() -> Dictionary:
-	var actions := {"move":0.0, "jump":false, "interact":false, "echo":false, "pause":false}
+	var actions := {"move":0.0, "jump":false, "interact":false, "echo":false, "pause":false, "journal":false}
 	if not ready_to_use or preview:
 		return actions
 	# Godot's bundled action map binds primary to the Touch thumbsticks,
@@ -272,6 +296,7 @@ func poll_input() -> Dictionary:
 	actions["jump"] = _edge("jump",right_active and right_hand.is_button_pressed(&"ax_button"))
 	actions["interact"] = _edge("interact",(left_active and (left_hand.is_button_pressed(&"ax_button") or left_hand.get_float(&"trigger") > 0.7)) or (right_active and right_hand.get_float(&"trigger") > 0.7))
 	actions["echo"] = _edge("echo",left_active and left_hand.is_button_pressed(&"by_button"))
+	actions["journal"] = _edge("journal",left_active and left_hand.is_button_pressed(&"primary_click"))
 	actions["pause"] = _edge("pause",(right_active and right_hand.is_button_pressed(&"by_button")) or (left_active and left_hand.is_button_pressed(&"menu_button")))
 	if _edge("recenter",right_active and right_hand.is_button_pressed(&"primary_click")):
 		XRServer.center_on_hmd(XRServer.RESET_BUT_KEEP_TILT, true)
@@ -279,7 +304,7 @@ func poll_input() -> Dictionary:
 	return actions
 
 func _center_for(player_x: float) -> float:
-	return clampf(player_x + 1.2,-4.0,44.0)
+	return clampf(player_x + 1.2,-4.0,67.1)
 
 func _request_snap(center_x: float) -> void:
 	if snap_elapsed >= 0.0:

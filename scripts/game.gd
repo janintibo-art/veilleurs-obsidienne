@@ -21,6 +21,7 @@ const SOLUTION := [2, 0, 1]
 const SETTINGS_FILE := "user://settings.cfg"
 const VR_STAGE = preload("res://scripts/vr_stage.gd")
 const CHARACTER_VISUAL = preload("res://scripts/character_visual.gd")
+const OPTICS = preload("res://scripts/optics_puzzle.gd")
 const STONE_ALBEDO = preload("res://assets/materials/limestone_albedo.png")
 const STONE_NORMAL = preload("res://assets/materials/limestone_normal.png")
 const STONE_ROUGHNESS = preload("res://assets/materials/limestone_roughness.png")
@@ -43,6 +44,18 @@ var pressure_glyph: MeshInstance3D
 var weight_attached := false
 var weight_locked := false
 var weight_pull_offset := 0.0
+var optics: OPTICS
+var observatory_heard := false
+var inscription_read := false
+var journal_entries: Array[Dictionary] = []
+var journal_index := 0
+var journal_panel: ColorRect
+var journal_title: Label
+var journal_text: Label
+var journal_count: Label
+var journal_prev: Button
+var journal_next: Button
+var chapter_label: Label
 var player: CharacterBody3D
 var figure: Node3D
 var character_visual: CHARACTER_VISUAL
@@ -156,6 +169,7 @@ func _setup_input() -> void:
 	_bind("jump", [KEY_SPACE, KEY_UP, KEY_Z, KEY_W], JOY_BUTTON_A)
 	_bind("interact", [KEY_E, KEY_ENTER], JOY_BUTTON_X)
 	_bind("echo", [KEY_R], JOY_BUTTON_Y)
+	_bind("journal", [KEY_J], JOY_BUTTON_LEFT_STICK)
 	_bind("pause_game", [KEY_ESCAPE], JOY_BUTTON_START)
 	for pair in [["move_left", -1.0], ["move_right", 1.0]]:
 		var ev := InputEventJoypadMotion.new()
@@ -574,6 +588,10 @@ func _make_level() -> void:
 	_torus(self,Vector3(45.1,2.15,-0.50),1.17,0.045,glyph_active)
 	_sphere(self,Vector3(45.1,2.15,-0.47),Vector3(0.86,0.86,0.86),teal)
 	_add_masonry_detail()
+	optics = OPTICS.new()
+	optics.name = "ChambreDesResonances"
+	add_child(optics)
+	optics.setup(self)
 
 func _register_ledge(x: float, y: float, inward: float) -> void:
 	ledges.append(Vector3(x,y,inward))
@@ -806,8 +824,8 @@ func _make_ui() -> void:
 	hud.add_child(top)
 	var box := VBoxContainer.new()
 	top.add_child(box)
-	var chapter := _make_label("LES VEILLEURS D’OBSIDIENNE  /  PROLOGUE",20,Color("#d4ad6c"))
-	box.add_child(chapter)
+	chapter_label = _make_label("LES VEILLEURS D’OBSIDIENNE  /  PROLOGUE",20,Color("#d4ad6c"))
+	box.add_child(chapter_label)
 	mission_label = _make_label("",27)
 	box.add_child(mission_label)
 	mode_label = _make_label("",19,Color("#a8d1c5"))
@@ -819,6 +837,13 @@ func _make_ui() -> void:
 	pause_btn.offset_right = -28
 	pause_btn.offset_top = 28
 	pause_btn.offset_bottom = 90
+	var journal_btn := _button("Journal  J",_toggle_journal)
+	hud.add_child(journal_btn)
+	journal_btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	journal_btn.offset_left = -401
+	journal_btn.offset_right = -206
+	journal_btn.offset_top = 28
+	journal_btn.offset_bottom = 90
 	context_label = _make_label("",29,Color("#bdfce5"))
 	hud.add_child(context_label)
 	context_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -889,10 +914,96 @@ func _make_ui() -> void:
 	fullscreen_btn = _button("Plein écran / Fenêtre",_toggle_fullscreen)
 	menu_box.add_child(fullscreen_btn)
 	fullscreen_btn.visible = not OS.has_feature("mobile")
-	var help := _make_label("PC : Q/D ou flèches · Espace : saut · E : agir · R : écho\nManette : stick · A : saut · X : agir · Y : écho",18,Color("#b4c6bd"))
+	var help := _make_label("PC : Q/D ou flèches · Espace : saut · E : agir · R : écho · J : journal\nManette : stick · A : saut · X : agir · Y : écho · clic stick G : journal",18,Color("#b4c6bd"))
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	menu_box.add_child(help)
+	_make_journal_ui()
 	_refresh_settings()
+
+func _make_journal_ui() -> void:
+	journal_panel = ColorRect.new()
+	journal_panel.color = Color(0.012,0.030,0.037,0.89)
+	hud.add_child(journal_panel)
+	journal_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	journal_panel.add_child(center)
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(1080,575)
+	card.add_theme_stylebox_override("panel",_panel_style(Color("#15262a"),Color("#bd9c64")))
+	center.add_child(card)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation",22)
+	card.add_child(content)
+	var top := HBoxContainer.new()
+	content.add_child(top)
+	var heading := _make_label("CARNET D’INÈS  /  NOTES DE TERRAIN",25,Color("#d7b575"))
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(heading)
+	journal_count = _make_label("",24,Color("#a8d1c5"))
+	top.add_child(journal_count)
+	content.add_child(HSeparator.new())
+	journal_title = _make_label("",45,Color("#f0d7a4"))
+	journal_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(journal_title)
+	journal_text = _make_label("",31,Color("#f1e5d1"))
+	journal_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	journal_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	journal_text.custom_minimum_size.y = 220
+	content.add_child(journal_text)
+	var navigation := HBoxContainer.new()
+	navigation.add_theme_constant_override("separation",14)
+	content.add_child(navigation)
+	journal_prev = _button("◀  Précédent",func(): _journal_page(-1))
+	navigation.add_child(journal_prev)
+	journal_next = _button("Suivant  ▶",func(): _journal_page(1))
+	navigation.add_child(journal_next)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	navigation.add_child(spacer)
+	navigation.add_child(_button("Fermer  J",_toggle_journal))
+	var help := _make_label("Flèches : feuilleter   ·   J ou Échap : fermer",20,Color("#a7c7bd"))
+	content.add_child(help)
+	journal_panel.hide()
+
+func _add_note(id: String, title: String, body: String) -> void:
+	for note in journal_entries:
+		if note["id"] == id: return
+	journal_entries.append({"id":id,"title":title,"body":body})
+	journal_index = journal_entries.size()-1
+	_refresh_journal()
+
+func _refresh_journal() -> void:
+	if not is_instance_valid(journal_panel) or journal_entries.is_empty(): return
+	journal_index = clampi(journal_index,0,journal_entries.size()-1)
+	var note: Dictionary = journal_entries[journal_index]
+	journal_title.text = str(note["title"])
+	journal_text.text = str(note["body"])
+	journal_count.text = "%02d / %02d" % [journal_index+1,journal_entries.size()]
+	journal_prev.disabled = journal_index==0
+	journal_next.disabled = journal_index==journal_entries.size()-1
+
+func _journal_page(change: int) -> void:
+	if journal_entries.is_empty(): return
+	journal_index = clampi(journal_index+change,0,journal_entries.size()-1)
+	_refresh_journal()
+
+func _toggle_journal() -> void:
+	if state == "journal":
+		journal_panel.hide()
+		_start_game()
+	elif state == "playing":
+		state = "journal"
+		overlay.hide()
+		touch_layer.hide()
+		touch_held["left"] = false
+		touch_held["right"] = false
+		touch_jump = false
+		touch_action = false
+		touch_echo = false
+		_refresh_journal()
+		journal_panel.show()
+
 
 func _touch_button(offset: Vector2, txt: String, action: String, right: bool) -> void:
 	var anchor := Control.new()
@@ -950,6 +1061,10 @@ func _apply_quality() -> void:
 		material.roughness_texture = STONE_ROUGHNESS if quality > 0 else null
 	if is_instance_valid(fine_decor):
 		fine_decor.visible = quality > 0
+	if is_instance_valid(optics):
+		for material in [optics.frame_mat,optics.dark_mat]:
+			material.normal_enabled = quality>0
+			material.roughness_texture = STONE_ROUGHNESS if quality>0 else null
 	if OS.has_feature("mobile"):
 		get_viewport().scaling_3d_scale = [0.7,0.85,1.0][quality]
 	else:
@@ -982,6 +1097,13 @@ func _toggle_fullscreen() -> void:
 
 func _reset_game() -> void:
 	_clear_traversal()
+	observatory_heard = false
+	inscription_read = false
+	optics.reset()
+	journal_entries.clear()
+	journal_index = 0
+	_add_note("start","Le signal","Je suis arrivée au temple pour identifier un signal radio impossible. La fréquence change chaque fois que je m’approche d’une gravure. Quelque chose semble attendre ma réponse.")
+	journal_panel.hide()
 	weight_attached = false
 	weight_locked = false
 	weight_pull_offset = 0.0
@@ -1017,6 +1139,7 @@ func _reset_game() -> void:
 func _show_menu(which: String) -> void:
 	if state == "complete" and which != "menu": return
 	state = which
+	journal_panel.hide()
 	overlay.show()
 	touch_held["left"] = false
 	touch_held["right"] = false
@@ -1029,13 +1152,13 @@ func _show_menu(which: String) -> void:
 		subtitle_label.text = "Le temple attend."
 		continue_btn.text = "Reprendre"
 	elif which == "complete":
-		title_label.text = "LE SIGNAL S’EST ÉVEILLÉ"
-		subtitle_label.text = "Prologue terminé  •  %d s  •  %d reprises\nUn message portant ta propre voix vient de l’observatoire." % [int(time_alive),respawns]
+		title_label.text = "LA MÉMOIRE S’EST OUVERTE"
+		subtitle_label.text = "Chapitre I terminé  •  %d s  •  %d reprises\nUne carte révèle un autre sanctuaire… et le nom d’Inès." % [int(time_alive),respawns]
 		continue_btn.text = "Rejouer"
 	else:
 		title_label.text = "LES VEILLEURS\nD’OBSIDIENNE"
 		subtitle_label.text = "Une voix du futur murmure sous la pierre."
-		continue_btn.text = "Jouer au prologue"
+		continue_btn.text = "Jouer"
 
 func _continue_game() -> void:
 	if state == "complete": _reset_game()
@@ -1043,6 +1166,7 @@ func _continue_game() -> void:
 
 func _start_game() -> void:
 	state = "playing"
+	journal_panel.hide()
 	overlay.hide()
 	_refresh_settings()
 	if not crystal_found:
@@ -1054,8 +1178,9 @@ func _message(txt: String, duration := 4.0) -> void:
 
 func _update_hud() -> void:
 	if not is_instance_valid(mission_label): return
+	chapter_label.text = "LES VEILLEURS D’OBSIDIENNE  /  " + ("CHAPITRE I" if observatory_heard else "PROLOGUE")
 	if completed:
-		mission_label.text = "Prologue terminé"
+		mission_label.text = "Chapitre I terminé"
 	elif not crystal_found:
 		mission_label.text = "Examiner la relique"
 	elif not bridge_open:
@@ -1064,10 +1189,16 @@ func _update_hud() -> void:
 		mission_label.text = "Au-delà des pièges : aligner le contrepoids"
 	elif not door_open:
 		mission_label.text = "Ouvrir l’observatoire"
+	elif not observatory_heard:
+		mission_label.text = "Écouter le cœur de l’observatoire"
+	elif not optics.solved:
+		mission_label.text = "Aligner les miroirs de la chambre"
 	else:
-		mission_label.text = "Rejoindre le cœur de l’observatoire"
+		mission_label.text = "Examiner le cœur de mémoire"
 	mode_label.text = "Relique : %s  ·  Stèles : %d/3  ·  Reprises : %d" % ["trouvée" if crystal_found else "à trouver",sequence.size(),respawns]
 	if bridge_open: mode_label.text += "  ·  Socle : " + ("activé" if weight_locked else "libre")
+	if observatory_heard:
+		mode_label.text = "Récepteur : %s  ·  Carnet : %d notes  ·  Reprises : %d" % ["alimenté" if optics.solved else "inactif",journal_entries.size(),respawns]
 
 func _nearest_rune() -> int:
 	for i in range(press_positions.size()):
@@ -1092,8 +1223,15 @@ func _context() -> void:
 		context_label.text = "AGIR / E — Ouvrir le mécanisme" if weight_locked else "Le socle du contrepoids doit être activé"
 	elif player.position.x>3.0 and player.position.x<5.05 and player.position.y<0.3:
 		context_label.text = "SAUT vers le rebord clair, puis SAUT pour se hisser"
-	elif door_open and absf(player.position.x-45.1) < 1.6:
+	elif door_open and not observatory_heard and absf(player.position.x-45.1) < 1.6:
 		context_label.text = "AGIR / E — Écouter l’observatoire"
+	elif observatory_heard and absf(player.position.x-OPTICS.CLUE_X)<0.92 and player.position.y<0.7:
+		context_label.text = "AGIR / E — Lire l’inscription"
+	elif observatory_heard and not optics.solved and optics.nearest_control(player.position.x,player.position.y)>=0:
+		var mirror: int = optics.nearest_control(player.position.x,player.position.y)
+		context_label.text = "AGIR / E — Orienter miroir " + OPTICS.MIRROR_NAMES[mirror]
+	elif optics.solved and absf(player.position.x-OPTICS.FINAL_X)<1.1 and player.position.y<0.7:
+		context_label.text = "AGIR / E — Extraire la mémoire"
 	else:
 		context_label.text = "" if not crystal_found else ("ÉCHO / R — Interroger la relique" if not bridge_open else "")
 
@@ -1107,6 +1245,7 @@ func _interact() -> void:
 	elif not crystal_found and absf(player.position.x-2.5) < 1.45:
 		crystal_found = true
 		crystal.hide()
+		_add_note("relic","L'inscription de la relique","« Ce qui fut soleil devient lune, puis regard. » La relique réveille une mémoire : Soleil, Lune, Œil. Les trois stèles semblent réagir à cette séquence.")
 		_message("Une inscription apparaît : « Ce qui fut soleil devient lune, puis regard. »",5)
 	elif _nearest_rune() >= 0 and not bridge_open:
 		if not crystal_found:
@@ -1120,8 +1259,27 @@ func _interact() -> void:
 			_message("Le contrepoids libère l’engrenage. La porte s’ouvre !")
 		else:
 			_message("Le mécanisme attend la pression du contrepoids.")
-	elif door_open and absf(player.position.x-45.1) < 1.6:
+	elif door_open and not observatory_heard and absf(player.position.x-45.1) < 1.6:
+		observatory_heard = true
+		optics.activate()
+		echo_panel.hide()
+		_add_note("observatory","Une voix impossible","L’observatoire a diffusé ma propre voix : « Inès, ne suis pas les ombres. Fais parvenir la lumière au cœur de mémoire. » Le passage de droite s’est ouvert. Comment une machine oubliée peut-elle connaître mon nom ?")
+		_message("Une voix identique à la sienne : « Inès… fais parvenir la lumière au cœur de mémoire. »",7.0)
+	elif observatory_heard and absf(player.position.x-OPTICS.CLUE_X)<0.92 and player.position.y<0.7:
+		inscription_read = true
+		_add_note("optical_clue","La lumière des Veilleurs","Inscription : « La lumière s’élève, traverse la voûte, puis redescend dans le cœur. » Les cadrans I, II et III commandent chacun un miroir. Le récepteur n’accepte que la lumière venant du haut.")
+		_message("Inscription recopiée dans le carnet. Le rayon doit monter, traverser, puis redescendre.",6.0)
+	elif observatory_heard and not optics.solved and optics.nearest_control(player.position.x,player.position.y)>=0:
+		var mirror: int = optics.nearest_control(player.position.x,player.position.y)
+		if optics.turn(mirror):
+			_add_note("light","Le cœur alimenté","Les trois miroirs ont guidé le rayon jusqu’au récepteur. La lumière a libéré la dernière porte ; la mémoire est accessible.")
+			echo_panel.hide()
+			_message("Le récepteur s’allume. La dernière porte se soulève !",5.5)
+		else:
+			_message("Miroir " + OPTICS.MIRROR_NAMES[mirror] + " : " + OPTICS.ANGLE_NAMES[optics.settings[mirror]],2.5)
+	elif optics.solved and absf(player.position.x-OPTICS.FINAL_X)<1.1 and player.position.y<0.7:
 		completed = true
+		_add_note("memory","Le nom gravé dans les étoiles","Le cristal révèle une carte et un nom inscrit depuis des siècles : Inès Calder. Une autre lumière clignote, au-delà du temple. Ce signal n’était pas un appel au secours. C’était un rendez-vous.")
 		_update_hud()
 		_show_menu("complete")
 	_update_hud()
@@ -1139,6 +1297,7 @@ func _activate_rune(index: int) -> void:
 		bridge_open = true
 		bridge.show()
 		bridge_body.collision_layer = 1
+		_add_note("bridge","La passerelle des trois stèles","Les stèles ont résonné dans le bon ordre et une passerelle s’est élevée du gouffre. Les Veilleurs utilisaient le souvenir pour agir sur la matière.")
 		echo_panel.hide()
 		_message("Les stèles résonnent : la passerelle émerge !")
 	else:
@@ -1151,7 +1310,10 @@ func _echo() -> void:
 	echo_seen = true
 	echo_panel.visible = not echo_panel.visible
 	echo_label.text = "ÉCHO DE LA PIERRE\nSoleil → Lune → Œil"
-	if bridge_open:
+	if observatory_heard:
+		echo_label.text = "Le récepteur attend la lumière venue du haut. Cherche l’inscription." if not inscription_read else "Lumière : monter, traverser, redescendre."
+		if optics.solved: echo_label.text = "La mémoire est accessible."
+	elif bridge_open:
 		echo_label.text = "Mémoire du mécanisme : le socle doit porter le contrepoids." if not weight_locked else "Écho stabilisé. L’observatoire est proche."
 
 func _respawn() -> void:
@@ -1262,6 +1424,7 @@ func _lock_weight() -> void:
 	weight_locked = true
 	weight_attached = false
 	pressure_glyph.material_override = glyph_active
+	_add_note("weight","Le poids des ruines","Le contrepoids placé sur le socle a libéré le mécanisme de la porte. La lumière et la matière semblent être liées dans ce temple.")
 	_message("Le socle s’enfonce et l’engrenage se déverrouille !",5.0)
 	_update_hud()
 
@@ -1288,9 +1451,20 @@ func _physics_process(delta: float) -> void:
 		if i < torch_flames.size():
 			torch_flames[i].scale.y = 0.56+sin(elapsed*7.1+i)*0.075
 			torch_flames[i].rotation.z = sin(elapsed*5.2+i)*0.10
-	var xr_input := {"move":0.0, "jump":false, "interact":false, "echo":false, "pause":false}
+	var xr_input := {"move":0.0, "jump":false, "interact":false, "echo":false, "pause":false, "journal":false}
 	if is_instance_valid(vr_stage):
 		xr_input = vr_stage.poll_input()
+	if state == "journal":
+		if Input.is_action_just_pressed("journal") or Input.is_action_just_pressed("pause_game") or xr_input["journal"] or xr_input["pause"]:
+			_toggle_journal()
+		elif Input.is_action_just_pressed("move_left") or Input.is_action_just_pressed("interact") or xr_input["interact"]:
+			_journal_page(-1)
+		elif Input.is_action_just_pressed("move_right") or Input.is_action_just_pressed("jump") or xr_input["jump"]:
+			_journal_page(1)
+		return
+	if state == "playing" and (Input.is_action_just_pressed("journal") or xr_input["journal"]):
+		_toggle_journal()
+		return
 	if state == "pause" and (Input.is_action_just_pressed("pause_game") or xr_input["pause"] or xr_input["jump"]):
 		_start_game()
 		return
@@ -1359,7 +1533,12 @@ func _physics_process(delta: float) -> void:
 			checkpoint = Vector3(29.5,0.08,0)
 		if player.position.x > 37.2 and player.position.x < 39.9 and player.is_on_floor():
 			checkpoint = Vector3(37.5,0.08,0)
+		if observatory_heard and player.position.x>49.0 and player.position.x<63.0 and player.is_on_floor():
+			checkpoint = Vector3(49.2,0.08,0)
+		if optics.solved and player.position.x>65.4 and player.is_on_floor():
+			checkpoint = Vector3(66.0,0.08,0)
 	_update_weight(delta)
+	optics.tick(delta)
 	if bridge_open: bridge.position.y = move_toward(bridge.position.y,0.0,delta*2.2)
 	if door_open: gate.position.y = move_toward(gate.position.y,4.7,delta*2.8)
 	for i in range(hazards.size()):
@@ -1370,8 +1549,12 @@ func _physics_process(delta: float) -> void:
 		if active and h.position.y > -0.35 and absf(player.position.x-h.position.x)<0.55 and player.position.y<0.7:
 			_respawn()
 			break
-	camera.position.x = lerpf(camera.position.x,clampf(player.position.x+facing*1.9,-3.3,44.0),delta*4.0)
-	camera.position.y = lerpf(camera.position.y,3.65+maxf(player.position.y,0)*0.25,delta*3.5)
+	var puzzle_view := observatory_heard and player.position.x>48.8 and player.position.x<63.1
+	var camera_x := 56.65 if puzzle_view else clampf(player.position.x+facing*1.9,-3.3,67.1)
+	camera.position.x = lerpf(camera.position.x,camera_x,minf(1.0,delta*3.2))
+	camera.position.y = lerpf(camera.position.y,3.85 if puzzle_view else 3.65+maxf(player.position.y,0)*0.25,minf(1.0,delta*3.5))
+	camera.position.z = lerpf(camera.position.z,14.4 if puzzle_view else 13.3,minf(1.0,delta*3.0))
+	camera.fov = lerpf(camera.fov,38.0 if puzzle_view else 34.0,minf(1.0,delta*3.0))
 	if hint_time > 0:
 		hint_time -= delta
 		if hint_time <= 0: story_label.text = ""
@@ -1510,13 +1693,73 @@ func _run_self_test() -> void:
 	for frame in range(10): await get_tree().physics_frame
 	_interact()
 	assert(door_open and gate_body.collision_layer == 0)
+	# The observatory is now a story transition, not the end of the game.
+	assert(optics.entry_body.collision_layer == 1 and not optics.enabled)
 	player.position = Vector3(45.1,0.1,0)
 	_interact()
-	assert(completed and state == "complete")
+	assert(observatory_heard and optics.enabled and not completed and state == "playing")
+	for frame in range(105): await get_tree().physics_frame
+	assert(optics.entry_body.collision_layer == 0)
+	assert(optics.exit_body.collision_layer == 1 and not optics.solved)
+	# Count the valid solutions exhaustively, including the direct shortcut.
+	var valid := 0
+	for a in range(4):
+		for b in range(4):
+			for c in range(4):
+				var angles: Array[int] = [a,b,c]
+				var traced: Dictionary = optics.compute_trace(angles)
+				assert(traced["segments"].size()<=12)
+				if traced["received"]: valid += 1
+	print("OPTICS_SOLUTIONS: ",valid)
+	assert(valid==1 and not optics.compute_trace([0,1,3])["received"])
+	# Read the clue through the same interaction used by Android/PCVR.
+	player.position = Vector3(OPTICS.CLUE_X,0.08,0)
+	player.velocity = Vector3.ZERO
+	for frame in range(6): await get_tree().physics_frame
+	_touch_press("interact",true)
+	for frame in range(3): await get_tree().physics_frame
+	print("CLUE: ",inscription_read," ",journal_entries.size()," player=",player.position)
+	assert(inscription_read and journal_entries[journal_index]["id"]=="optical_clue")
+	var note_count := journal_entries.size()
+	_interact()
+	assert(journal_entries.size()==note_count)
+	_toggle_journal()
+	assert(state=="journal" and journal_panel.visible and journal_title.text.contains("lumière"))
+	_journal_page(-1)
+	assert(journal_index==note_count-2)
+	var journal_position := player.position
+	Input.action_press("move_right")
+	for frame in range(12): await get_tree().physics_frame
+	Input.action_release("move_right")
+	assert(player.position.distance_to(journal_position)<0.001)
+	_toggle_journal()
+	assert(state=="playing" and not journal_panel.visible)
+	print("JOURNAL_OK: ",journal_entries.size()," notes")
+	# Turn each physical control through normal input, beginning with an
+	# incorrect setting. The receiver's real beam trace gates progression.
+	for i in range(3):
+		player.position = Vector3(OPTICS.CONTROLS[i],0.08,0)
+		player.velocity = Vector3.ZERO
+		for frame in range(5): await get_tree().physics_frame
+		for attempt in range(4):
+			if optics.settings[i] == OPTICS.SOLUTION[i]: break
+			_touch_press("interact",true)
+			for frame in range(3): await get_tree().physics_frame
+		print("MIRROR ",i,": ",optics.settings," solved=",optics.solved," player=",player.position)
+		assert(optics.settings[i]==OPTICS.SOLUTION[i])
+		if i<2: assert(not optics.solved and optics.exit_body.collision_layer==1)
+	assert(optics.solved and optics.trace["received"] and optics.trace["segments"].size()==4)
+	for frame in range(105): await get_tree().physics_frame
+	assert(optics.exit_body.collision_layer==0)
+	player.position = Vector3(OPTICS.FINAL_X,0.1,0)
+	_interact()
+	assert(completed and state == "complete" and journal_entries[journal_index]["id"]=="memory")
 	_reset_game()
 	assert(not completed and not bridge_open and not crystal_found and not weight_locked and traversal == "free")
+	assert(not observatory_heard and not optics.solved and journal_entries.size()==1)
+	assert(optics.entry_body.collision_layer==1 and optics.exit_body.collision_layer==1)
 	assert(is_equal_approx(counterweight.position.x,WEIGHT_START))
-	print("SELF_TEST_OK: sol, mouvement, saut tactile, prise de rebord, lâcher, escalade, ravin, relique, echo, séquence, passerelle, contrepoids, porte verrouillée, fin, reset")
+	print("SELF_TEST_OK: sol, mouvement, saut tactile, prise de rebord, lâcher, escalade, ravin, relique, echo, séquence, passerelle, contrepoids, porte verrouillée, chapitre I, carnet, vraie réflexion, fin, reset")
 	get_tree().quit()
 
 # Capture the actual render from the viewport, at representative points in the
@@ -1596,6 +1839,34 @@ func _capture_screenshots() -> void:
 	_capture_position(43.2)
 	_context()
 	if await _capture_frame(output, "06_observatoire.png"): count += 1
+	_capture_position(45.1)
+	_interact()
+	optics.tick(2.0)
+	_capture_position(OPTICS.CLUE_X)
+	_interact()
+	_capture_position(56.35)
+	camera.position = Vector3(56.45,3.8,14.4)
+	camera.fov = 40.0
+	_context()
+	if await _capture_frame(output,"14_chambre_resonances.png"): count += 1
+	_toggle_journal()
+	if await _capture_frame(output,"15_carnet.png"): count += 1
+	_toggle_journal()
+	for i in range(3):
+		_capture_position(OPTICS.CONTROLS[i])
+		for attempt in range(4):
+			if optics.settings[i]==OPTICS.SOLUTION[i]: break
+			_interact()
+		if optics.settings[i]!=OPTICS.SOLUTION[i]:
+			push_error("CAPTURE_ERROR: miroir non aligné")
+			get_tree().quit(1)
+			return
+	optics.tick(2.0)
+	_capture_position(59.3)
+	camera.position = Vector3(56.7,3.85,14.5)
+	camera.fov = 40.0
+	_context()
+	if await _capture_frame(output,"16_rayon_aligne.png"): count += 1
 	# Real in-engine portrait, same GLB used while playing.
 	_capture_position(0.8)
 	hud.hide()
@@ -1608,15 +1879,15 @@ func _capture_screenshots() -> void:
 	for child in get_children():
 		if child is Label3D and child.text == "RELIQUE": child.hide()
 	if await _capture_frame(output,"10_ines_detail.png"): count += 1
-	print("SCREENSHOTS_SAVED: %d/9" % count)
-	get_tree().quit(0 if count == 9 else 1)
+	print("SCREENSHOTS_SAVED: %d/12" % count)
+	get_tree().quit(0 if count == 12 else 1)
 
 func _capture_position(x: float, y: float = 0.08) -> void:
 	player.position = Vector3(x,y,0)
 	player.velocity = Vector3.ZERO
 	figure.rotation.y = PI*0.40
 	if is_instance_valid(character_visual): character_visual.capture_pose(false)
-	camera.position.x = clampf(x+1.9,-3.3,44.0)
+	camera.position.x = clampf(x+1.9,-3.3,67.1)
 	camera.position.y = 3.65 + maxf(y,0)*0.25
 
 func _capture_frame(folder: String, filename: String) -> bool:
@@ -1687,6 +1958,12 @@ func _run_vr_self_test() -> void:
 	vr_stage._update_board()
 	assert(vr_stage.board_context.text.contains("Stick G") and vr_stage.board_context.text.contains("Relâcher"))
 	weight_attached = false
+	_toggle_journal()
+	vr_stage._update_board()
+	assert(vr_stage.board_title.text.contains("CARNET") and vr_stage.board_help.text.contains("clic stick G"))
+	assert(vr_stage.board_context.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART)
+	_toggle_journal()
+	assert(vr_stage._center_for(66.0)>65.0)
 	_show_menu("pause")
 	vr_stage._update_board()
 	assert(vr_stage.board_mission.text == "PAUSE")
@@ -1743,5 +2020,30 @@ func _capture_vr_preview() -> void:
 	_context()
 	vr_stage.place_preview(43.2)
 	if await _capture_frame(output, "09_pcvr_observatoire_apercu.png"): count += 1
-	print("VR_PREVIEWS_SAVED: %d/4" % count)
-	get_tree().quit(0 if count == 4 else 1)
+	_capture_position(45.1)
+	_interact()
+	optics.tick(2.0)
+	_capture_position(OPTICS.CLUE_X)
+	_interact()
+	for i in range(3):
+		_capture_position(OPTICS.CONTROLS[i])
+		for attempt in range(4):
+			if optics.settings[i]==OPTICS.SOLUTION[i]: break
+			_interact()
+		if optics.settings[i]!=OPTICS.SOLUTION[i]:
+			push_error("CAPTURE_ERROR: miroir non aligné")
+			get_tree().quit(1)
+			return
+	optics.tick(2.0)
+	_capture_position(56.5)
+	_context()
+	vr_stage.place_preview(56.5)
+	if await _capture_frame(output,"17_pcvr_resonances_apercu.png"): count += 1
+	# The real in-world journal board, not the flat UI.
+	journal_index = 0
+	_toggle_journal()
+	vr_stage._update_board()
+	if await _capture_frame(output,"18_pcvr_carnet_apercu.png"): count += 1
+	_toggle_journal()
+	print("VR_PREVIEWS_SAVED: %d/6" % count)
+	get_tree().quit(0 if count == 6 else 1)
