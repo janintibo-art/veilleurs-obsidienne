@@ -25,6 +25,7 @@ const OPTICS = preload("res://scripts/optics_puzzle.gd")
 const CAVERN = preload("res://scripts/reservoir_puzzle.gd")
 const ART = preload("res://scripts/environment_art.gd")
 const CINEMA = preload("res://scripts/cinema_lighting.gd")
+const RUINS = preload("res://scripts/ruins_art.gd")
 const PROGRESS = preload("res://scripts/progress_store.gd")
 const STONE_ALBEDO = preload("res://assets/materials/limestone_albedo.png")
 const STONE_NORMAL = preload("res://assets/materials/limestone_normal.png")
@@ -141,6 +142,7 @@ var rng := RandomNumberGenerator.new()
 var vr_stage: VR_STAGE
 var art: ART
 var cinema: CINEMA
+var ruins: RUINS
 var floor_variants: Array[StandardMaterial3D] = []
 var pbr_materials: Array[StandardMaterial3D] = []
 
@@ -195,6 +197,7 @@ func _start_pcvr(preview: bool = false) -> bool:
 	hud.hide()
 	touch_layer.hide()
 	if is_instance_valid(cinema): cinema.quality_changed(quality,true)
+	if is_instance_valid(ruins): ruins.quality_changed(quality,true)
 	return true
 
 func _setup_input() -> void:
@@ -656,6 +659,10 @@ func _make_level() -> void:
 	cinema.name="CinemaLightingV12"
 	add_child(cinema)
 	cinema.setup(self)
+	ruins=RUINS.new()
+	ruins.name="RuinsArtV13"
+	add_child(ruins)
+	ruins.setup(self,cavern)
 
 func _register_ledge(x: float, y: float, inward: float) -> void:
 	ledges.append(Vector3(x,y,inward))
@@ -1147,6 +1154,7 @@ func _apply_quality() -> void:
 		environment.environment.glow_intensity = 0.48
 	sun.shadow_enabled = quality > 0
 	if is_instance_valid(cinema): cinema.quality_changed(quality,is_instance_valid(vr_stage))
+	if is_instance_valid(ruins): ruins.quality_changed(quality,is_instance_valid(vr_stage))
 	if is_instance_valid(quality_btn):
 		_refresh_settings()
 
@@ -1800,6 +1808,7 @@ func _physics_process(delta: float) -> void:
 	_update_weight(delta)
 	optics.tick(delta)
 	cavern.tick(delta)
+	ruins.refresh_water()
 	if bridge_open: bridge.position.y = move_toward(bridge.position.y,0.0,delta*2.2)
 	if door_open: gate.position.y = move_toward(gate.position.y,4.7,delta*2.8)
 	for i in range(hazards.size()):
@@ -1829,16 +1838,45 @@ func _run_self_test() -> void:
 	# Validate visual resource availability and quality changes without touching save.
 	assert(is_instance_valid(art.cave_shell) and art.cave_shell.mesh.get_surface_count()==1)
 	assert(cavern.wet_rock.normal_texture!=null and brass.roughness_texture!=null and wood.albedo_texture!=null)
+	assert(ruins.statues.size()==5 and ruins.falls.size()==3 and ruins.cave_falls.size()==2)
+	assert(ruins.total_leaves>1000 and ruins.leaf_batches.size()==3)
+	assert(ruins.find_children("*","CollisionObject3D",true,false).is_empty())
+	for statue in ruins.statues:
+		assert(statue.find_children("*","MeshInstance3D",true,false).size()==3)
 	var previous_quality:=quality
 	quality=0
 	_apply_quality()
 	assert(not art.cave_details.visible and not art.temple_details.visible and not cavern.wet_rock.normal_enabled)
 	assert(not cinema.shafts.visible and not cinema.dust.visible and not environment.environment.ssr_enabled)
 	for spot in cinema.spots: assert(not spot.visible)
+	assert(not ruins.details.visible)
+	for batch in ruins.leaf_batches:
+		assert(batch.multimesh.visible_instance_count < batch.multimesh.instance_count)
 	quality=2
 	_apply_quality()
 	assert(art.cave_details.visible and art.temple_details.visible and cavern.wet_rock.normal_enabled)
 	assert(cinema.shafts.visible and cinema.dust.visible)
+	assert(ruins.details.visible)
+	for batch in ruins.leaf_batches:
+		assert(batch.multimesh.visible_instance_count==batch.multimesh.instance_count)
+	ruins.quality_changed(2,true)
+	for batch in ruins.leaf_batches:
+		assert(batch.multimesh.visible_instance_count < batch.multimesh.instance_count)
+	ruins.quality_changed(2,false)
+	# Exercise the exact visual waterfall height at two valid water levels.
+	var old_amount:=cavern.amount_a
+	cavern.amount_a=3
+	cavern._update_levels(true)
+	ruins.refresh_water()
+	for spec in ruins.cave_falls:
+		assert(is_equal_approx(float(spec["top"])-spec["holder"].scale.y,cavern.water_surface.position.y))
+		assert(is_equal_approx(spec["splash"].position.y,cavern.water_surface.position.y+0.105))
+	cavern.amount_a=old_amount
+	cavern._update_levels(true)
+	ruins.refresh_water()
+	for spec in ruins.cave_falls:
+		assert(is_equal_approx(float(spec["top"])-spec["holder"].scale.y,cavern.water_surface.position.y))
+	print("RUINS_SELF_TEST_OK: %d statues, %d feuilles, %d cascades, profils, aucun corps physique" % [ruins.statues.size(),ruins.total_leaves,ruins.falls.size()])
 	assert(cavern.water_mat.get_shader_parameter("baked_reflection")==true)
 	assert(cavern.lake_volume.position.y+cavern.lake_volume.scale.y*0.5 < cavern.water_surface.position.y-0.082)
 	var atlas: Texture2D=cavern.water_mat.get_shader_parameter("reflection_atlas")
@@ -2153,6 +2191,15 @@ func _capture_screenshots() -> void:
 		return
 	if await _capture_frame(output, "01_menu.png"): count += 1
 	_start_game()
+	_capture_position(-3.85)
+	camera.position=Vector3(-3.75,3.05,9.9)
+	camera.rotation_degrees=Vector3(-4,0,0)
+	camera.fov=43.0
+	_context()
+	if await _capture_frame(output,"29_gardiens.png"): count += 1
+	camera.position.z=13.3
+	camera.rotation_degrees=Vector3(-7,0,0)
+	camera.fov=34.0
 	_capture_position(1.6)
 	_context()
 	if await _capture_frame(output, "02_autel.png"): count += 1
@@ -2173,6 +2220,13 @@ func _capture_screenshots() -> void:
 	_echo()
 	_context()
 	if await _capture_frame(output, "03_steles_et_echo.png"): count += 1
+	_capture_position(17.1)
+	camera.position=Vector3(17.5,3.25,10.6)
+	camera.fov=40.0
+	_context()
+	if await _capture_frame(output,"30_scribe.png"): count += 1
+	camera.position.z=13.3
+	camera.fov=34.0
 	for symbol in SOLUTION:
 		_activate_rune(symbol)
 	bridge.position.y = 0.0
@@ -2181,6 +2235,13 @@ func _capture_screenshots() -> void:
 	character_visual.capture_pose(true)
 	_context()
 	if await _capture_frame(output, "04_passerelle.png"): count += 1
+	camera.position=Vector3(24.4,3.7,15.2)
+	camera.rotation_degrees=Vector3(-8,0,0)
+	camera.fov=44.0
+	if await _capture_frame(output,"31_cascade_ravin.png"): count += 1
+	camera.position.z=13.3
+	camera.rotation_degrees=Vector3(-7,0,0)
+	camera.fov=34.0
 	_capture_position(30.7)
 	for hazard in hazards:
 		hazard.position.y = 0.03
@@ -2263,9 +2324,14 @@ func _capture_screenshots() -> void:
 	camera.fov=39.0
 	_context()
 	if await _capture_frame(output,"21_archive.png"): count += 1
+	_capture_position(92.0)
+	camera.position=Vector3(91.9,3.0,10.4)
+	camera.fov=41.0
+	_context()
+	if await _capture_frame(output,"32_gardien_citerne.png"): count += 1
 	count += await _capture_character_images(output)
-	print("SCREENSHOTS_SAVED: %d/20" % count)
-	get_tree().quit(0 if count == 20 else 1)
+	print("SCREENSHOTS_SAVED: %d/24" % count)
+	get_tree().quit(0 if count == 24 else 1)
 
 func _capture_character_images(output: String) -> int:
 	# Render the actual skinned GLB and pose controller, not concept art.
@@ -2319,6 +2385,7 @@ func _capture_position(x: float, y: float = 0.08) -> void:
 func _capture_frame(folder: String, filename: String) -> bool:
 	# Two completed frames ensure transform and CanvasLayer changes are drawn.
 	if is_instance_valid(cinema): cinema.refresh_zone(0.0,true)
+	if is_instance_valid(ruins): ruins.refresh_water()
 	for frame in range(2):
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
@@ -2417,6 +2484,10 @@ func _capture_vr_preview() -> void:
 		return
 	var count := 0
 	_start_game()
+	_capture_position(-3.85)
+	_context()
+	vr_stage.place_preview(-3.85)
+	if await _capture_frame(output,"33_pcvr_gardiens_apercu.png"): count += 1
 	_capture_position(1.6)
 	_context()
 	vr_stage.place_preview(1.6)
@@ -2491,8 +2562,8 @@ func _capture_vr_preview() -> void:
 	_context()
 	vr_stage.place_preview(85.1)
 	if await _capture_frame(output,"28_pcvr_reflets_apercu.png"): count += 1
-	print("VR_PREVIEWS_SAVED: %d/8" % count)
-	get_tree().quit(0 if count == 8 else 1)
+	print("VR_PREVIEWS_SAVED: %d/9" % count)
+	get_tree().quit(0 if count == 9 else 1)
 
 func _run_save_self_test() -> void:
 	# A unique isolated file; never touches progress_v1.json used by players.
@@ -2569,6 +2640,9 @@ func _bake_water_reflection() -> void:
 	cavern.float_deck.hide()
 	# Open both gates so the scene sees the real chamber around it.
 	cavern.restore_solved()
+	ruins.refresh_water()
+	# Avoid suspended lake contact decals in the static room probe.
+	for spec in ruins.cave_falls: spec["splash"].hide()
 	var target_path:=ProjectSettings.globalize_path("res://assets/materials/cistern_reflection_atlas.png")
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--bake-output="): target_path=arg.trim_prefix("--bake-output=")

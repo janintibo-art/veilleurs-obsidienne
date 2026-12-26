@@ -130,3 +130,12 @@ sans SSR ni poussière en PC VR. Objectif artistique : contraste chaud/froid,
 profondeur sans masquer les énigmes, pas encore photoréalisme. Refaire
 l’atlas si la disposition des décors change. Tests réels sur appareils
 toujours indispensables.
+
+
+## V13 — Ruines et végétation
+Cinq statues fondées sur deux modèles sculptés originaux (gardien et scribe),
+alcôves et reliefs dédiés, aqueduc brisé, frondes et lierre véritablement
+modélisés, 3 cascades en 3D. Le niveau du puzzle de la citerne commande
+la longueur visuelle de deux cascades. Nouveau reflet statique du décor,
+profils de détail PC/mobile/VR. Le parcours/sauvegarde V12 sont préservés.
+Le décor ne crée aucun collider ; les objets restent hors du plan de jeu.

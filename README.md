@@ -1,4 +1,4 @@
-# Les Veilleurs d’Obsidienne — V12
+# Les Veilleurs d’Obsidienne — V13
 
 Jeu d’aventure et de plateforme cinématique 2,5D original. Godot 4.8, GDScript,
 géométrie et matériaux 3D construits pour ce projet, aucune ressource extraite
@@ -377,3 +377,35 @@ sur matériel réel encore nécessaire.
   l’Ultra Forward+, l’APK sur Samsung et le rendu stéréo Quest 3 doivent
   être testés sur les appareils réels. Aucun changement de sauvegarde
   ni de mécanique d’énigme.
+
+
+## V13 — Les ruines habitées par le temps
+
+- Deux sculptures originales (gardien masqué et scribe à tablette), modélisées
+  en 3D avec drapés, manteaux, bords de capuchon, visages sculptés et symboles
+  propres au jeu. Cinq placements, trois surfaces par statue, matériaux
+  triplanaires de pierre et bronze. Reproductibles avec
+  `blender -b -t 2 -P tools/generate_veilleurs.py -- assets/environment`.
+- Alcôves, socles, corniches, aqueduc brisé, salle astronomique et archéologie
+  de la citerne différencient les zones. La V13 ne change ni les collisions,
+  ni les commandes, ni l'histoire, ni les puzzles. Pas de corps physique dans
+  la nouvelle couche décorative.
+- 2 102 feuilles de vraie géométrie, regroupées en trois MultiMeshes. Les
+  plantes sont disposées en grappes contre les ruines, avec tiges et frondes.
+  Shader de mouvement discret et nervure. Les niveaux de qualité affichent
+  respectivement 35 %, 70 % et 100 % des feuilles ; le PC VR est plafonné à
+  70 %. Les petites décorations sont désactivées en performance.
+- Trois cascades en maillages animés, sans copie d'écran ni distorsion
+  post-traitement. Une dans le ravin et deux dans la citerne. La hauteur des
+  cascades de citerne et leur mousse suivent le véritable niveau du puzzle,
+  sans changer l'écoulement logique, la physique ni la sauvegarde. Sur mobile
+  et VR, le détail du shader et le vent sont réduits.
+- Recalcul de l'atlas de réflexion V12 à partir du nouveau décor de Godot.
+  Les trois cascades sont des effets visuels : elles n'alimentent pas
+  physiquement les bassins. Le rendu reste stylisé, non photoréaliste.
+- La CI produit 24 captures écran et 9 aperçus PC VR mono, Full HD. Les
+  vues 29 à 33 montrent la nouvelle architecture, les sculptures et le ravin.
+  Nouveaux tests de géométrie, densité des feuilles, niveau des cascades,
+  absence de collision, vérification des nouveaux shaders à l'écran.
+- Rendu local OpenGL Compatibility, réactivité et binaires sur vrais appareils
+  à valider. Les vues mono VR ne constituent pas une capture stéréo du casque.
