@@ -62,38 +62,14 @@ func setup(owner_game: Node3D) -> void:
 	reset()
 
 func _water_material() -> ShaderMaterial:
-	var shader := Shader.new()
-	shader.code = """
-shader_type spatial;
-render_mode cull_disabled;
-uniform float detail = 1.0;
-varying vec3 world_pos;
-float waves(vec2 pos,float t) {
-	float x = sin(dot(pos,vec2(2.4,1.3))+t*1.25);
-	float y = sin(dot(pos,vec2(-1.1,4.2))-t*0.86);
-	float z = sin(dot(pos,vec2(6.6,-7.2))+t*1.70);
-	return 0.055*x+0.026*y+detail*0.008*z;
-}
-void vertex() { world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; VERTEX.y += waves(world_pos.xz,TIME)*0.4; }
-void fragment() {
-	vec2 p = world_pos.xz;
-	float h = waves(p,TIME);
-	float dx = (waves(p+vec2(0.025,0.0),TIME)-h)/0.025;
-	float dz = (waves(p+vec2(0.0,0.025),TIME)-h)/0.025;
-	vec3 normal_w = normalize(vec3(-dx,1.0,-dz));
-	vec3 normal_v = normalize((VIEW_MATRIX*vec4(normal_w,0.0)).xyz);
-	NORMAL = normal_v;
-	float fresnel = pow(1.0-clamp(dot(normal_v,VIEW),0.0,1.0),3.0);
-	float streak = smoothstep(0.72,0.97, sin(p.x*1.8+p.y*5.2+TIME*0.7+sin(p.x*2.7))*0.5+0.5);
-	ALBEDO = mix(vec3(0.013,0.070,0.074),vec3(0.09,0.27,0.29),fresnel);
-	ROUGHNESS = 0.24+0.08*streak;
-	METALLIC = 0.22;
-	SPECULAR = 0.72;
-	EMISSION = vec3(0.014,0.056,0.060)*fresnel+vec3(0.015,0.035,0.034)*streak*0.38;
-}
-"""
 	var mat := ShaderMaterial.new()
-	mat.shader = shader
+	mat.shader=preload("res://shaders/water_v12.gdshader")
+	var atlas_path:="res://assets/materials/cistern_reflection_atlas.png"
+	if ResourceLoader.exists(atlas_path):
+		var atlas: Texture2D=load(atlas_path)
+		mat.set_shader_parameter("reflection_atlas",atlas)
+		mat.set_shader_parameter("atlas_pixels",Vector2(atlas.get_width(),atlas.get_height()))
+		mat.set_shader_parameter("baked_reflection",true)
 	return mat
 
 func _basin_material() -> ShaderMaterial:
@@ -104,12 +80,14 @@ render_mode cull_disabled;
 varying vec3 world_pos;
 void vertex(){ world_pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz; }
 void fragment(){
-	float streak=0.5+0.5*sin(world_pos.x*15.0+sin(world_pos.y*3.0+TIME)*1.2);
+	float streak=0.5+0.5*sin(world_pos.x*12.0+sin(world_pos.y*2.7+TIME*0.8)*1.2);
+	float highlight=pow(0.5+0.5*sin(world_pos.x*22.0+world_pos.y*9.0+TIME*0.9),9.0);
 	float line=smoothstep(0.88,1.0,UV.y)*(0.65+0.35*sin(world_pos.x*11.0+TIME*2.0));
 	ALBEDO=mix(vec3(0.025,0.12,0.14),vec3(0.08,0.38,0.36),streak*0.4+line*0.6);
-	ROUGHNESS=0.28;
-	METALLIC=0.22;
-	EMISSION=vec3(0.015,0.11,0.10)*(0.5+line);
+	ROUGHNESS=0.20;
+	METALLIC=0.18;
+	SPECULAR=0.75;
+	EMISSION=vec3(0.014,0.09,0.09)*(0.5+line)+vec3(0.04,0.18,0.17)*highlight*0.20;
 }
 """
 	var mat:=ShaderMaterial.new()
@@ -274,7 +252,9 @@ func _update_levels(immediate: bool = false, delta: float = 0.0) -> void:
 	var target_y := float(amount_a-TARGET)*0.57
 	float_deck.position.y = target_y if immediate else move_toward(float_deck.position.y,target_y,delta*1.8)
 	water_surface.position.y = float_deck.position.y-0.48
-	var top := water_surface.position.y-0.035
+	# Keep the solid visual volume below the deepest trough (0.082 m).
+	# This avoids flat polygons breaking through the animated surface.
+	var top := water_surface.position.y-0.105
 	lake_volume.scale.y = maxf(0.10,top+4.6)
 	lake_volume.position.y = (top-4.6)*0.5
 

@@ -24,6 +24,7 @@ const CHARACTER_VISUAL = preload("res://scripts/character_visual.gd")
 const OPTICS = preload("res://scripts/optics_puzzle.gd")
 const CAVERN = preload("res://scripts/reservoir_puzzle.gd")
 const ART = preload("res://scripts/environment_art.gd")
+const CINEMA = preload("res://scripts/cinema_lighting.gd")
 const PROGRESS = preload("res://scripts/progress_store.gd")
 const STONE_ALBEDO = preload("res://assets/materials/limestone_albedo.png")
 const STONE_NORMAL = preload("res://assets/materials/limestone_normal.png")
@@ -139,12 +140,13 @@ var wood: StandardMaterial3D
 var rng := RandomNumberGenerator.new()
 var vr_stage: VR_STAGE
 var art: ART
+var cinema: CINEMA
 var floor_variants: Array[StandardMaterial3D] = []
 var pbr_materials: Array[StandardMaterial3D] = []
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
-	save_enabled = not ("--self-test" in args or "--vr-self-test" in args or "--save-self-test" in args or "--capture-screenshots" in args or "--capture-vr-preview" in args)
+	save_enabled = not ("--self-test" in args or "--vr-self-test" in args or "--save-self-test" in args or "--capture-screenshots" in args or "--capture-vr-preview" in args or "--bake-water-reflection" in args)
 	save_store = PROGRESS.new()
 	if save_enabled:
 		var loaded := save_store.load_progress()
@@ -170,6 +172,8 @@ func _ready() -> void:
 		call_deferred("_run_self_test")
 	elif "--vr-self-test" in args:
 		call_deferred("_run_vr_self_test")
+	elif "--bake-water-reflection" in args:
+		call_deferred("_bake_water_reflection")
 	elif "--capture-screenshots" in args:
 		call_deferred("_capture_screenshots")
 	elif "--capture-vr-preview" in args:
@@ -190,6 +194,7 @@ func _start_pcvr(preview: bool = false) -> bool:
 	# world-space menu/HUD. The flat and Android builds remain unchanged.
 	hud.hide()
 	touch_layer.hide()
+	if is_instance_valid(cinema): cinema.quality_changed(quality,true)
 	return true
 
 func _setup_input() -> void:
@@ -647,6 +652,10 @@ func _make_level() -> void:
 	art.name = "EnvironmentArtV10"
 	add_child(art)
 	art.setup(self,cavern)
+	cinema=CINEMA.new()
+	cinema.name="CinemaLightingV12"
+	add_child(cinema)
+	cinema.setup(self)
 
 func _register_ledge(x: float, y: float, inward: float) -> void:
 	ledges.append(Vector3(x,y,inward))
@@ -1137,6 +1146,7 @@ func _apply_quality() -> void:
 		environment.environment.ssao_intensity = 1.4
 		environment.environment.glow_intensity = 0.48
 	sun.shadow_enabled = quality > 0
+	if is_instance_valid(cinema): cinema.quality_changed(quality,is_instance_valid(vr_stage))
 	if is_instance_valid(quality_btn):
 		_refresh_settings()
 
@@ -1685,6 +1695,7 @@ func _update_weight(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	elapsed += delta
+	if is_instance_valid(cinema): cinema.refresh_zone(delta)
 	if is_instance_valid(crystal):
 		crystal.position.y = 1.57+sin(elapsed*2.2)*0.075
 		crystal.rotation.y += delta*0.42
@@ -1822,9 +1833,26 @@ func _run_self_test() -> void:
 	quality=0
 	_apply_quality()
 	assert(not art.cave_details.visible and not art.temple_details.visible and not cavern.wet_rock.normal_enabled)
+	assert(not cinema.shafts.visible and not cinema.dust.visible and not environment.environment.ssr_enabled)
+	for spot in cinema.spots: assert(not spot.visible)
 	quality=2
 	_apply_quality()
 	assert(art.cave_details.visible and art.temple_details.visible and cavern.wet_rock.normal_enabled)
+	assert(cinema.shafts.visible and cinema.dust.visible)
+	assert(cavern.water_mat.get_shader_parameter("baked_reflection")==true)
+	assert(cavern.lake_volume.position.y+cavern.lake_volume.scale.y*0.5 < cavern.water_surface.position.y-0.082)
+	var atlas: Texture2D=cavern.water_mat.get_shader_parameter("reflection_atlas")
+	assert(atlas!=null and atlas.get_width()==1152 and atlas.get_height()==768)
+	cinema.quality_changed(2,true)
+	assert(not cinema.dust.visible and not environment.environment.ssr_enabled)
+	cinema.quality_changed(2,false)
+	player.position.x=85.0
+	cinema.refresh_zone(0.0,true)
+	assert(cinema.zone_mix.y>0.99 and sun.light_energy<0.35)
+	player.position.x=START.x
+	cinema.refresh_zone(0.0,true)
+	assert(cinema.zone_mix.y==0.0 and sun.light_energy>0.5)
+	print("CINEMA_SELF_TEST_OK: profils, lumière par zone, atlas, protections VR")
 	assert(cavern.wet_rock.roughness_texture!=null)
 	quality=previous_quality
 	_apply_quality()
@@ -2224,14 +2252,20 @@ func _capture_screenshots() -> void:
 	camera.fov=39.0
 	_context()
 	if await _capture_frame(output,"20_ponton.png"): count += 1
+	# Lower oblique view shows the real surface and its changing reflections.
+	camera.position=Vector3(84.0,2.4,9.0)
+	camera.rotation_degrees=Vector3(-10,-6,0)
+	camera.fov=43.0
+	if await _capture_frame(output,"27_reflets_citerne.png"): count += 1
+	camera.rotation_degrees=Vector3(-7,0,0)
 	_capture_position(95.7)
 	camera.position=Vector3(95.0,3.7,12.0)
 	camera.fov=39.0
 	_context()
 	if await _capture_frame(output,"21_archive.png"): count += 1
 	count += await _capture_character_images(output)
-	print("SCREENSHOTS_SAVED: %d/19" % count)
-	get_tree().quit(0 if count == 19 else 1)
+	print("SCREENSHOTS_SAVED: %d/20" % count)
+	get_tree().quit(0 if count == 20 else 1)
 
 func _capture_character_images(output: String) -> int:
 	# Render the actual skinned GLB and pose controller, not concept art.
@@ -2284,6 +2318,7 @@ func _capture_position(x: float, y: float = 0.08) -> void:
 
 func _capture_frame(folder: String, filename: String) -> bool:
 	# Two completed frames ensure transform and CanvasLayer changes are drawn.
+	if is_instance_valid(cinema): cinema.refresh_zone(0.0,true)
 	for frame in range(2):
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
@@ -2448,8 +2483,16 @@ func _capture_vr_preview() -> void:
 	_context()
 	vr_stage.place_preview(76.8)
 	if await _capture_frame(output,"22_pcvr_citerne_apercu.png"): count += 1
-	print("VR_PREVIEWS_SAVED: %d/7" % count)
-	get_tree().quit(0 if count == 7 else 1)
+	for valve in [0,0,1,0]:
+		_capture_position(CAVERN.VALVE_A_X if valve==0 else CAVERN.VALVE_B_X)
+		_interact()
+	cavern.tick(3.0)
+	_capture_position(85.1)
+	_context()
+	vr_stage.place_preview(85.1)
+	if await _capture_frame(output,"28_pcvr_reflets_apercu.png"): count += 1
+	print("VR_PREVIEWS_SAVED: %d/8" % count)
+	get_tree().quit(0 if count == 8 else 1)
 
 func _run_save_self_test() -> void:
 	# A unique isolated file; never touches progress_v1.json used by players.
@@ -2506,3 +2549,57 @@ func _run_save_self_test() -> void:
 	save_enabled = false
 	print("SAVE_SELF_TEST_OK: sauvegarde vérifiée, reprise cohérente, copie de secours, refus du format invalide, confirmation, récupération")
 	get_tree().quit()
+
+# Offline six-face capture of the actual in-game cavern. Not a generated concept.
+# This is a developer-only path, never writes game progress or launches XR.
+func _bake_water_reflection() -> void:
+	if DisplayServer.get_name()=="headless":
+		push_error("BAKE_ERROR: un rendu graphique est requis")
+		get_tree().quit(1)
+		return
+	set_physics_process(false)
+	quality=2
+	_apply_quality()
+	player.position=Vector3(85.1,0.08,0)
+	cinema.refresh_zone(0.0,true)
+	cinema.dust.hide()
+	player.hide()
+	cavern.water_surface.hide()
+	cavern.lake_volume.hide()
+	cavern.float_deck.hide()
+	# Open both gates so the scene sees the real chamber around it.
+	cavern.restore_solved()
+	var target_path:=ProjectSettings.globalize_path("res://assets/materials/cistern_reflection_atlas.png")
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--bake-output="): target_path=arg.trim_prefix("--bake-output=")
+	var viewport:=SubViewport.new()
+	viewport.size=Vector2i(384,384)
+	viewport.world_3d=get_viewport().world_3d
+	viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	add_child(viewport)
+	var cam:=Camera3D.new()
+	cam.fov=90.0
+	cam.near=0.05
+	cam.far=40.0
+	viewport.add_child(cam)
+	cam.current=true
+	cam.position=Vector3(85.1,0.65,0.0)
+	var directions: Array[Vector3]=[Vector3.RIGHT,Vector3.LEFT,Vector3.UP,Vector3.DOWN,Vector3.BACK,Vector3.FORWARD]
+	var ups: Array[Vector3]=[Vector3.UP,Vector3.UP,Vector3.BACK,Vector3.FORWARD,Vector3.UP,Vector3.UP]
+	var atlas:=Image.create_empty(1152,768,false,Image.FORMAT_RGBA8)
+	for i in range(6):
+		cam.look_at(cam.position+directions[i],ups[i])
+		for frame in range(3):
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+		var face:=viewport.get_texture().get_image()
+		if face.is_empty() or face.get_size()!=Vector2i(384,384):
+			push_error("BAKE_ERROR: face invalide")
+			get_tree().quit(1)
+			return
+		face.convert(Image.FORMAT_RGBA8)
+		atlas.blit_rect(face,Rect2i(0,0,384,384),Vector2i(i%3,i/3)*384)
+		print("REFLECTION_FACE_OK: ",i)
+	var result:=atlas.save_png(target_path)
+	print("REFLECTION_BAKE: ",target_path," / ",result)
+	get_tree().quit(0 if result==OK else 1)

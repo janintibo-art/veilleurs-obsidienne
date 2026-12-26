@@ -1,4 +1,4 @@
-# Les Veilleurs d’Obsidienne — V11
+# Les Veilleurs d’Obsidienne — V12
 
 Jeu d’aventure et de plateforme cinématique 2,5D original. Godot 4.8, GDScript,
 géométrie et matériaux 3D construits pour ce projet, aucune ressource extraite
@@ -341,3 +341,39 @@ en jeu (poses mises en scène par les fonctions normales d'animation).
 Le personnage conserve un style semi-réaliste et n'a pas d'expressions
 faciales animées ni de mocap. Vérification du débit et rendu stéréoscopique
 sur matériel réel encore nécessaire.
+
+
+## V12 — Lumière, atmosphère et eau
+
+- Éclairage progressif par zone : ocre et or dans le temple, bleu dans les
+  résonances, turquoise et contre-jour dans la citerne. Une transition douce
+  suit la position d’Inès sans changer le déplacement/cadrage.
+- Sources de lumière localisées, faisceaux 3D à bords doux dans l’arrière-plan,
+  poussières animées en Ultra écran. Les faisceaux sont des maillages
+  transparents en espace monde (pas du raymarching volumétrique).
+- Nouveau shader d’eau à quatre ondes, pente analytique, Fresnel, détails de
+  rive et reflets du décor. Le ciel de réflexion est un atlas de six vraies
+  vues 384 × 384 capturées dans la citerne de Godot : pas une image inventée.
+  L’échantillonnage tient compte de la direction de réflexion et corrige
+  approximativement la parallaxe avec une boîte. L’atlas reste statique :
+  Inès et les objets mobiles ne sont pas reflétés en temps réel par celui-ci.
+  Les sources directes produisent des reflets spéculaires dynamiques.
+- L’Ultra sur PC Forward+ active aussi les réflexions écran du moteur sur
+  les surfaces compatibles. Pas de SSR en PC VR ni Android ; la texture
+  de réflexion reste utilisable sur tous les moteurs.
+- Performance : sources et faisceaux supplémentaires désactivés, shader
+  simplifié, pas de poussière. Équilibré : faisceaux et sources localisées.
+  Ultra : poussière sur écran et effets Forward+ déjà existants.
+  Le casque conserve ses protections (sans post-effets écran coûteux).
+- Recréer l’atlas après une modification importante de la citerne :
+  `godot --path . --rendering-method gl_compatibility --audio-driver Dummy -- --bake-water-reflection`.
+  Un affichage graphique est nécessaire. Le mode de capture n’écrit pas de
+  progression. Réimporter ensuite les textures avec Godot.
+- La CI produit 20 captures écran et 8 aperçus PC VR mono, Full HD. Les
+  fichiers 27 et 28 montrent la réflexion de la citerne. Les tests de
+  scénario, sauvegarde et VR mono sont conservés. Les tests de shader sont
+  également contrôlés dans les logs des captures.
+- Les captures locales sont du rendu OpenGL Compatibility logiciel ;
+  l’Ultra Forward+, l’APK sur Samsung et le rendu stéréo Quest 3 doivent
+  être testés sur les appareils réels. Aucun changement de sauvegarde
+  ni de mécanique d’énigme.

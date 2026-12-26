@@ -119,3 +119,14 @@ phase d'appui et de transfert, gestes et poses propres aux actions. La
 capsule et le parcours V10 restent identiques. Suite : ambiance sonore
 originale puis approfondissement du personnage et extension du scénario
 après mesures de fluidité sur PC, Android et PC VR.
+
+
+## V12 — Atmosphère cinématographique et reflets portables
+La V11 et ses animations originales sont conservées. Lumières par zone,
+faisceaux 3D, poussière et nouvelle eau avec pente analytique. Reflets
+statique par atlas de six vues réelles du jeu, Fresnel, correction approximative
+de parallaxe et spéculaire dynamique. SSR sur PC Forward+ Ultra uniquement ;
+sans SSR ni poussière en PC VR. Objectif artistique : contraste chaud/froid,
+profondeur sans masquer les énigmes, pas encore photoréalisme. Refaire
+l’atlas si la disposition des décors change. Tests réels sur appareils
+toujours indispensables.
