@@ -409,3 +409,38 @@ sur matériel réel encore nécessaire.
   absence de collision, vérification des nouveaux shaders à l'écran.
 - Rendu local OpenGL Compatibility, réactivité et binaires sur vrais appareils
   à valider. Les vues mono VR ne constituent pas une capture stéréo du casque.
+
+## V14 — Matières et immersion sonore
+
+- Douze textures PBR originales, procédurales, avec calcaire et roche de
+  grotte en 2048 × 2048, bronze et bois en 1024 × 1024. Génération
+  reproductible avec `python tools/generate_materials_v14.py`.
+  Fissures, pores, microrelief, dépôts minéraux, oxydation et fibres.
+  Les textures *_roughness.png sont désormais des cartes RGB : rouge =
+  rugosité, vert = occlusion des cavités, bleu réservé. Projection
+  triplanaire en espace monde. Normal maps et occlusion désactivées en
+  Performance ; la couleur reste enrichie à tous les niveaux.
+- Roche humide utilisée dans les masses de la citerne et reflets du décor
+  recalculés. Le rendu demeure une proposition artistique stylisée ; les
+  textures ne sont ni photographies ni scans.
+- Les sept torches du premier temple utilisent des rubans 3D croisés,
+  silhouette et turbulence animées, avec lumières vacillantes. Pas de sprite
+  plaqué à la caméra, ni nouveau collider. Détail simplifié en Performance.
+- Trois sons originaux créés avec Sound, sans morceau de musique repris :
+  souffle et réverbération du temple (~30,6 s), cascade (~13,15 s), pas sur
+  pierre (~0,32 s). Boucles raccordées en fondu circulaire, Ogg Vorbis
+  44,1 kHz. La cascade et les pas sont mono pour la spatialisation 3D.
+  Les WAV et fichiers de continuation originaux restent séparés du dépôt ;
+  `tools/prepare_audio_v14.py` décrit la préparation. Les boucles d'eau
+  suivent les trois cascades existantes et leurs positions réelles.
+- L'écouteur 3D suit Inès sur écran et la caméra du casque en PC VR.
+  Le souffle baisse doucement dans la citerne et au menu/pause, les pas
+  suivent la distance parcourue au sol (variation de hauteur et gain).
+  Réglage persistant Son : coupé, 35 %, 70 %, 100 % ; dans le menu/pause
+  PC VR, touche Y. Aucun changement de progression.
+- GitHub Actions : tests de ressources 2K, occlusion, torches, décodage
+  et lecture audio sur pilote factice, volumes, écouteur et sources. La
+  CI produit 25 captures écran et neuf aperçus PC VR mono, Full HD.
+  La vue 34 rend la pierre et les flammes en gros plan. Les fichiers
+  EXE/APK sont générés par la CI ; qualité sonore à l'écoute, stéréo XR
+  et performances sur Samsung et RTX/Quest doivent être validées en jeu.

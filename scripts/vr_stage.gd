@@ -204,11 +204,11 @@ func _update_board() -> void:
 		"menu":
 			board_mission.text = "Le signal sous la pierre"
 			board_context.text = str(game.subtitle_label.text).replace("\n"," — ")
-			board_help.text = "A : jouer / continuer  •  X : nouvelle partie  •  clic stick droit : recentrer"
+			board_help.text = "A : jouer  •  X : nouvelle partie  •  Y : son (%s)  •  clic stick D : recentrer" % ["0 %","35 %","70 %","100 %"][game.sound_level]
 		"pause":
 			board_mission.text = "PAUSE"
 			board_context.text = "A ou B : reprendre  •  X : nouvelle partie"
-			board_help.text = "Le monde reste immobile. Tourne la tête pour explorer."
+			board_help.text = "Y : son (%s)  •  Tourne la tête pour explorer." % ["0 %","35 %","70 %","100 %"][game.sound_level]
 		"restart_confirm":
 			board_mission.text = "NOUVELLE PARTIE ?"
 			board_context.text = "La progression sera remplacée. Le dernier fichier valide reste en secours."
@@ -222,7 +222,7 @@ func _update_board() -> void:
 		"complete":
 			board_mission.text = "L’archive du Sillage — chapitre II terminé"
 			board_context.text = "A : rejouer"
-			board_help.text = "A ou X : nouvelle partie (confirmation)"
+			board_help.text = "A ou X : nouvelle partie  •  Y : son (%s)" % ["0 %","35 %","70 %","100 %"][game.sound_level]
 		_:
 			board_mission.text = str(game.mission_label.text)
 			if bool(game.memory_taken) and not bool(game.cavern.solved):

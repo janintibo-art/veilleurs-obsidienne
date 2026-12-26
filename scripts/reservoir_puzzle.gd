@@ -46,7 +46,9 @@ func setup(owner_game: Node3D) -> void:
 	game = owner_game
 	rng.seed = 82193
 	rock = game._stone_material(Color("#526a62"),4.6)
+	game._textured_material(rock,"cavern",0.86,0.75)
 	dark_rock = game._stone_material(Color("#344a46"),3.8)
+	game._textured_material(dark_rock,"cavern",0.73,0.60)
 	wet_rock = game._stone_material(Color("#657773"),3.2)
 	game._textured_material(wet_rock,"cavern",1.1,1.05)
 	wet_rock.vertex_color_use_as_albedo = true

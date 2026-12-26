@@ -139,3 +139,13 @@ modélisés, 3 cascades en 3D. Le niveau du puzzle de la citerne commande
 la longueur visuelle de deux cascades. Nouveau reflet statique du décor,
 profils de détail PC/mobile/VR. Le parcours/sauvegarde V12 sont préservés.
 Le décor ne crée aucun collider ; les objets restent hors du plan de jeu.
+
+## V14 — Matériaux 2K, torches et son
+Cartes PBR originales calcaire/grotte 2K et bois/bronze 1K, rugosité R et
+occlusion G empaquetées, relief et occlusion désactivés en Performance.
+Flammes procédurales en trois rubans orientés dans le monde, lumière
+vacillante. Trois enregistrements originaux compressés en Ogg Vorbis :
+ambiance stéréo, cascade et pas mono 3D ; volume persistant, Y dans le menu
+PC VR, écouteur Inès sur écran et caméra active en VR. Aucun changement de
+parcours, collision, énigme ou sauvegarde. 25 captures et 9 aperçus VR mono.
+Vérifier mixage réel, fluidité et graphismes sur les appareils cibles.

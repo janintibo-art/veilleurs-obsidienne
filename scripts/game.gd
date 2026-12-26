@@ -27,6 +27,8 @@ const ART = preload("res://scripts/environment_art.gd")
 const CINEMA = preload("res://scripts/cinema_lighting.gd")
 const RUINS = preload("res://scripts/ruins_art.gd")
 const PROGRESS = preload("res://scripts/progress_store.gd")
+const AMBIENCE = preload("res://scripts/ambience_audio.gd")
+const FLAME_SHADER = preload("res://shaders/flame_v14.gdshader")
 const STONE_ALBEDO = preload("res://assets/materials/limestone_albedo.png")
 const STONE_NORMAL = preload("res://assets/materials/limestone_normal.png")
 const STONE_ROUGHNESS = preload("res://assets/materials/limestone_roughness.png")
@@ -99,6 +101,10 @@ var completed := false
 var sequence: Array[int] = []
 var state := "menu"
 var quality := 2
+var sound_level := 2
+var sound_btn: Button
+var ambience: AMBIENCE
+var flame_mesh: ArrayMesh
 var touch_enabled := false
 var touch_held := {"left":false, "right":false}
 var touch_jump := false
@@ -164,6 +170,10 @@ func _ready() -> void:
 	_make_level()
 	_make_player()
 	_make_camera()
+	ambience = AMBIENCE.new()
+	ambience.name = "SoundscapeV14"
+	add_child(ambience)
+	ambience.setup(self,save_enabled and DisplayServer.get_name()!="headless")
 	_make_ui()
 	_apply_quality()
 	_reset_game()
@@ -198,6 +208,7 @@ func _start_pcvr(preview: bool = false) -> bool:
 	touch_layer.hide()
 	if is_instance_valid(cinema): cinema.quality_changed(quality,true)
 	if is_instance_valid(ruins): ruins.quality_changed(quality,true)
+	if is_instance_valid(ambience): ambience.set_xr(true)
 	return true
 
 func _setup_input() -> void:
@@ -242,11 +253,16 @@ func _stone_material(base: Color, detail: float) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = base
 	material.albedo_texture = STONE_ALBEDO
-	material.roughness = 0.92
+	material.roughness = 1.0
 	material.roughness_texture = STONE_ROUGHNESS
+	material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	material.ao_enabled = true
+	material.ao_texture = STONE_ROUGHNESS
+	material.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	material.ao_light_affect = 0.12
 	material.normal_enabled = true
 	material.normal_texture = STONE_NORMAL
-	material.normal_scale = 0.82
+	material.normal_scale = 0.92
 	material.uv1_triplanar = true
 	material.uv1_world_triplanar = true
 	material.uv1_triplanar_sharpness = 4.0
@@ -334,12 +350,13 @@ func _make_materials() -> void:
 	stone_dark = _stone_material(Color("#59665d"), 3.7)
 	sand = _stone_material(Color("#bdab88"), 5.2)
 	chamfer_mesh = _chamfered_block()
+	flame_mesh = _make_flame_mesh()
 	brass = _material(Color("#b69658"), 0.48, 0.70)
-	_textured_material(brass,"bronze",2.0,0.42)
+	_textured_material(brass,"bronze",1.65,0.70)
 	obsidian = _material(Color("#243138"), 0.25, 0.45)
 	teal = _material(Color("#226d72"), 0.4, 0.44)
 	wood = _material(Color("#80603d"), 0.82)
-	_textured_material(wood,"wood",1.3,0.52)
+	_textured_material(wood,"wood",1.3,0.68)
 	shine = _material(Color("#e49431"), 0.4, 0.06, Color("#ff991f"), 0.85)
 	glyph_active = _material(Color("#8bf4d1"), 0.28, 0.3, Color("#5affc7"), 1.25)
 
@@ -347,12 +364,18 @@ func _textured_material(m: StandardMaterial3D, kind: String, tiling: float, bump
 	m.albedo_texture=load("res://assets/materials/"+kind+"_albedo.png")
 	m.normal_texture=load("res://assets/materials/"+kind+"_normal.png")
 	m.roughness_texture=load("res://assets/materials/"+kind+"_roughness.png")
+	m.roughness=1.0
+	m.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+	m.ao_enabled=true
+	m.ao_texture=m.roughness_texture
+	m.ao_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	m.ao_light_affect=0.12
 	m.normal_enabled=true
 	m.normal_scale=bump
 	m.uv1_triplanar=true
 	m.uv1_world_triplanar=true
 	m.uv1_scale=Vector3.ONE*tiling
-	pbr_materials.append(m)
+	if not pbr_materials.has(m): pbr_materials.append(m)
 
 func _make_environment() -> void:
 	environment = WorldEnvironment.new()
@@ -482,14 +505,32 @@ func _column(x: float, z: float, h: float, parent: Node3D = self) -> void:
 	_cylinder(parent, Vector3(x,h-0.48,z),0.67,0.46,0.32,brass,16)
 	_box(parent, Vector3(x,h-0.19,z),Vector3(1.31,0.24,1.34),stone)
 
+func _make_flame_mesh() -> ArrayMesh:
+	# Three fixed intersecting ribbons, not screen-facing sprites: stable in both eyes.
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for angle_idx in range(3):
+		var angle:=PI*float(angle_idx)/3.0
+		var axis:=Vector3(cos(angle),0,sin(angle))
+		for uv in [Vector2(0,0),Vector2(1,0),Vector2(0,1),Vector2(0,1),Vector2(1,0),Vector2(1,1)]:
+			st.set_uv(uv)
+			st.add_vertex(axis*(uv.x-0.5)+Vector3.UP*(0.5-uv.y))
+	return st.commit()
+
 func _torch(x: float, z: float, height: float) -> void:
 	_box(self,Vector3(x,height-0.45,z),Vector3(0.16,0.9,0.17),brass)
 	_cylinder(self,Vector3(x,height,z),0.24,0.11,0.32,obsidian,10)
-	var flame := _sphere(self,Vector3(x,height+0.23,z),Vector3(0.24,0.56,0.25),shine)
+	var flame:=MeshInstance3D.new()
+	flame.mesh=flame_mesh
+	flame.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var flame_mat:=ShaderMaterial.new()
+	flame_mat.shader=FLAME_SHADER
+	flame_mat.set_shader_parameter("phase",float(torch_flames.size())*4.137)
+	flame.material_override=flame_mat
+	add_child(flame)
+	flame.position=Vector3(x,height+0.29,z)
+	flame.scale=Vector3(0.48,0.75,0.48)
 	torch_flames.append(flame)
-	# A second smaller luminous core gives an organic torch silhouette.
-	var core := _material(Color("#ffe7a4"),0.6,0.0,Color("#ffce69"),1.15)
-	_sphere(flame,Vector3(0,0.02,0.02),Vector3(0.56,0.63,0.56),core)
 	_cylinder(self,Vector3(x,height-0.18,z),0.17,0.15,0.09,brass,18)
 	var l := OmniLight3D.new()
 	l.position = Vector3(x,height+0.35,z+0.3)
@@ -983,6 +1024,8 @@ func _make_ui() -> void:
 	menu_box.add_child(restart_btn)
 	quality_btn = _button("",_cycle_quality)
 	menu_box.add_child(quality_btn)
+	sound_btn = _button("",_cycle_sound)
+	menu_box.add_child(sound_btn)
 	touch_btn = _button("",func(): touch_enabled = not touch_enabled; _save_settings(); _refresh_settings())
 	menu_box.add_child(touch_btn)
 	fullscreen_btn = _button("Plein écran / Fenêtre",_toggle_fullscreen)
@@ -1122,16 +1165,21 @@ func _load_settings() -> void:
 	if cfg.load(SETTINGS_FILE) == OK:
 		quality = clampi(int(cfg.get_value("display","quality",quality)),0,2)
 		touch_enabled = bool(cfg.get_value("input","touch",touch_enabled))
+		sound_level = clampi(int(cfg.get_value("audio","level",sound_level)),0,3)
 
 func _save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("display","quality",quality)
 	cfg.set_value("input","touch",touch_enabled)
+	cfg.set_value("audio","level",sound_level)
 	cfg.save(SETTINGS_FILE)
 
 func _apply_quality() -> void:
 	for material in pbr_materials:
 		material.normal_enabled = quality>0 and material.normal_texture!=null
+		material.ao_enabled = quality>0 and material.ao_texture!=null
+	for flame in torch_flames:
+		(flame.material_override as ShaderMaterial).set_shader_parameter("detail",1.0 if quality>0 else 0.0)
 	# All material maps stay assigned so switching back to Ultra is lossless.
 	if is_instance_valid(fine_decor):
 		fine_decor.visible = quality > 0
@@ -1161,8 +1209,15 @@ func _apply_quality() -> void:
 func _refresh_settings() -> void:
 	if not is_instance_valid(quality_btn): return
 	quality_btn.text = "Graphismes : " + ["Performance","Équilibré","Ultra"][quality]
+	if is_instance_valid(sound_btn): sound_btn.text = "Son : " + ["coupé","35 %","70 %","100 %"][sound_level]
 	touch_btn.text = "Commandes tactiles : " + ("activées" if touch_enabled else "désactivées")
 	touch_layer.visible = touch_enabled and state == "playing"
+
+func _cycle_sound() -> void:
+	sound_level=(sound_level+1)%4
+	if is_instance_valid(ambience): ambience.level_changed(sound_level)
+	_refresh_settings()
+	_save_settings()
 
 func _cycle_quality() -> void:
 	quality = (quality+1)%3
@@ -1212,6 +1267,7 @@ func _reset_game() -> void:
 	for r in rune_lights: r.material_override = brass
 	player.position = START
 	player.velocity = Vector3.ZERO
+	if is_instance_valid(ambience): ambience.reset_motion()
 	camera.position.x = START.x+2.0
 	echo_panel.hide()
 	story_label.text = ""
@@ -1350,6 +1406,7 @@ func _restore_progress(data: Dictionary) -> void:
 	checkpoint = Vector3(safe_x[stage],0.08,0)
 	player.position = checkpoint
 	player.velocity = Vector3.ZERO
+	if is_instance_valid(ambience): ambience.reset_motion()
 	camera.position = Vector3(clampf(checkpoint.x+1.9,-3.3,96.0),3.7,13.3)
 	camera.fov = 34.0
 	time_alive = float(verified["seconds"])
@@ -1704,17 +1761,21 @@ func _update_weight(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	elapsed += delta
 	if is_instance_valid(cinema): cinema.refresh_zone(delta)
+	if is_instance_valid(ambience): ambience.tick(delta)
 	if is_instance_valid(crystal):
 		crystal.position.y = 1.57+sin(elapsed*2.2)*0.075
 		crystal.rotation.y += delta*0.42
 	for i in range(torch_lights.size()):
-		torch_lights[i].light_energy = 1.2+sin(elapsed*4.3+i*1.4)*0.16
+		var flutter:=sin(elapsed*4.3+i*1.4)*0.12+sin(elapsed*13.7+i*2.7)*0.07
+		torch_lights[i].light_energy = 1.32+flutter
 		if i < torch_flames.size():
-			torch_flames[i].scale.y = 0.56+sin(elapsed*7.1+i)*0.075
-			torch_flames[i].rotation.z = sin(elapsed*5.2+i)*0.10
+			torch_flames[i].scale.y = 0.75+flutter*0.25
+			torch_flames[i].rotation.z = sin(elapsed*5.2+i)*0.04
 	var xr_input := {"move":0.0, "jump":false, "interact":false, "echo":false, "pause":false, "journal":false}
 	if is_instance_valid(vr_stage):
 		xr_input = vr_stage.poll_input()
+	if is_instance_valid(vr_stage) and state in ["menu","pause","complete"] and xr_input["echo"]:
+		_cycle_sound()
 	if state == "journal":
 		if Input.is_action_just_pressed("journal") or Input.is_action_just_pressed("pause_game") or xr_input["journal"] or xr_input["pause"]:
 			_toggle_journal()
@@ -1835,6 +1896,38 @@ func _physics_process(delta: float) -> void:
 	if echo: _echo()
 
 func _run_self_test() -> void:
+	assert(STONE_ALBEDO.get_width()==2048 and STONE_NORMAL.get_width()==2048)
+	assert(stone.ao_texture==stone.roughness_texture and stone.ao_texture_channel==BaseMaterial3D.TEXTURE_CHANNEL_GREEN)
+	assert(cavern.wet_rock.albedo_texture.get_width()==2048 and wood.albedo_texture.get_width()==1024)
+	assert(torch_flames.size()==torch_lights.size() and torch_flames.size()>=7)
+	for flame in torch_flames:
+		assert((flame.material_override as ShaderMaterial).shader==FLAME_SHADER)
+	assert(ambience.cascades.size()==ruins.falls.size() and ambience.floor_listener.is_current())
+	assert((ambience.bed.stream as AudioStreamOggVorbis).loop)
+	assert((ambience.cascades[0].stream as AudioStreamOggVorbis).loop)
+	assert(not (ambience.footsteps.stream as AudioStreamOggVorbis).loop)
+	assert(ambience.bed.stream.get_length()>25.0 and ambience.cascades[0].stream.get_length()>10.0)
+	var audio_before:=sound_level
+	ambience.level_changed(0)
+	assert(AudioServer.is_bus_mute(AudioServer.get_bus_index(ambience.BUS)))
+	ambience.level_changed(3)
+	assert(not AudioServer.is_bus_mute(AudioServer.get_bus_index(ambience.BUS)))
+	ambience.level_changed(audio_before)
+	ambience.update_emitters()
+	for i in range(ambience.cascades.size()):
+		assert(is_equal_approx(ambience.cascades[i].global_position.x,ruins.falls[i].global_position.x))
+	# Also start/stop the imported streams on CI's dummy audio driver.
+	ambience.bed.play()
+	for emitter in ambience.cascades: emitter.play()
+	ambience.footsteps.play()
+	await get_tree().process_frame
+	assert(ambience.bed.playing and ambience.footsteps.playing)
+	for emitter in ambience.cascades: assert(emitter.playing)
+	ambience.bed.stop()
+	ambience.footsteps.stop()
+	for emitter in ambience.cascades: emitter.stop()
+	print("SOUND_SELF_TEST_OK: décodage/lecture, boucle temple, cascades 3D, pas, volume, écouteur")
+	print("MATERIAL_SELF_TEST_OK: 2K, occlusion, rugosité, torches animées")
 	# Validate visual resource availability and quality changes without touching save.
 	assert(is_instance_valid(art.cave_shell) and art.cave_shell.mesh.get_surface_count()==1)
 	assert(cavern.wet_rock.normal_texture!=null and brass.roughness_texture!=null and wood.albedo_texture!=null)
@@ -1846,7 +1939,7 @@ func _run_self_test() -> void:
 	var previous_quality:=quality
 	quality=0
 	_apply_quality()
-	assert(not art.cave_details.visible and not art.temple_details.visible and not cavern.wet_rock.normal_enabled)
+	assert(not art.cave_details.visible and not art.temple_details.visible and not cavern.wet_rock.normal_enabled and not stone.ao_enabled)
 	assert(not cinema.shafts.visible and not cinema.dust.visible and not environment.environment.ssr_enabled)
 	for spot in cinema.spots: assert(not spot.visible)
 	assert(not ruins.details.visible)
@@ -1854,7 +1947,7 @@ func _run_self_test() -> void:
 		assert(batch.multimesh.visible_instance_count < batch.multimesh.instance_count)
 	quality=2
 	_apply_quality()
-	assert(art.cave_details.visible and art.temple_details.visible and cavern.wet_rock.normal_enabled)
+	assert(art.cave_details.visible and art.temple_details.visible and cavern.wet_rock.normal_enabled and stone.ao_enabled)
 	assert(cinema.shafts.visible and cinema.dust.visible)
 	assert(ruins.details.visible)
 	for batch in ruins.leaf_batches:
@@ -2197,6 +2290,11 @@ func _capture_screenshots() -> void:
 	camera.fov=43.0
 	_context()
 	if await _capture_frame(output,"29_gardiens.png"): count += 1
+	# Genuine close-up of the torch, worn masonry and guardian relief.
+	camera.position=Vector3(-6.25,2.85,4.0)
+	camera.fov=49.0
+	camera.rotation_degrees=Vector3(-8,-8,0)
+	if await _capture_frame(output,"34_pierre_et_torche.png"): count += 1
 	camera.position.z=13.3
 	camera.rotation_degrees=Vector3(-7,0,0)
 	camera.fov=34.0
@@ -2330,8 +2428,8 @@ func _capture_screenshots() -> void:
 	_context()
 	if await _capture_frame(output,"32_gardien_citerne.png"): count += 1
 	count += await _capture_character_images(output)
-	print("SCREENSHOTS_SAVED: %d/24" % count)
-	get_tree().quit(0 if count == 24 else 1)
+	print("SCREENSHOTS_SAVED: %d/25" % count)
+	get_tree().quit(0 if count == 25 else 1)
 
 func _capture_character_images(output: String) -> int:
 	# Render the actual skinned GLB and pose controller, not concept art.
@@ -2407,6 +2505,7 @@ func _run_vr_self_test() -> void:
 	assert(_start_pcvr(true))
 	assert(is_instance_valid(vr_stage) and vr_stage.preview)
 	assert(vr_stage.view_camera.current and not hud.visible)
+	assert(not ambience.floor_listener.is_current())
 	assert(vr_stage.board_mission.text.contains("signal"))
 	var map := load("res://openxr_action_map.tres") as OpenXRActionMap
 	assert(map != null)
