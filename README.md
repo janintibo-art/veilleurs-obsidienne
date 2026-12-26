@@ -1,4 +1,4 @@
-# Les Veilleurs d’Obsidienne — V1
+# Les Veilleurs d’Obsidienne — V6
 
 Jeu d’aventure et de plateforme cinématique 2,5D original. Godot 4.8, GDScript,
 géométrie et matériaux 3D construits pour ce projet, aucune ressource extraite
@@ -43,8 +43,9 @@ Vulkan PC / OpenGL ES Android doivent encore être mesurés.
 Le workflow GitHub Actions se lance lors d’un push sur main (ou manuellement).
 Il télécharge Godot 4.8, vérifie le scénario, exporte l’EXE Windows 64 bits
 avec PCK intégré et un APK Android ARM64 signé avec une clé de développement.
-Les deux résultats seront sous **Actions > Compilation > Artifacts**.
-Le ZIP source V1 ne contient pas ces binaires. Une clé de test créée sur un
+Les trois binaires (Windows, Android et PC VR) ainsi que les captures
+seront sous **Actions > Compilation > Artifacts**.
+Le ZIP de mise à jour ne contient pas ces binaires. Une clé de test créée sur un
 nouveau runner peut différer : si Android refuse une mise à jour, désinstaller
 la version de test précédente. Avant diffusion, utiliser une clé privée
 persistante de publication (hors dépôt).
@@ -94,7 +95,7 @@ première version VR, pas encore un jeu en vue subjective.
 ### Sur le Quest 3
 1. Sur le PC, connecter le casque par Quest Link/Air Link (ou un runtime
    OpenXR PC compatible, correctement sélectionné comme runtime actif).
-2. Depuis GitHub Actions, récupérer l'artifact **Veilleurs_Obsidienne_PC_VR_v5**,
+2. Depuis GitHub Actions, récupérer l'artifact **Veilleurs_Obsidienne_PC_VR_v6**,
    le décompresser dans un répertoire Windows.
 3. Avec la session PC VR déjà active, lancer **VeilleursObsidienne_PC_VR.exe**.
 4. Appuyer sur A sur la manette droite pour commencer. Recentrer au besoin avec
@@ -129,3 +130,23 @@ Aucun abonnement ni service tiers payant n'est nécessaire au jeu.
   rafraîchissement du casque (72/90 Hz selon configuration), pas de promesse
   de performance avant mesure.
 - Documentation Godot : https://docs.godotengine.org/en/stable/tutorials/xr/setting_up_xr.html
+
+
+## V6 — Personnage et direction artistique
+- Inès Calder est désormais un modèle 3D original articulé, conçu sous
+  Blender et importé en GLB. Les pivots animent la course, le saut,
+  l'atterrissage et la respiration selon les mouvements réellement simulés.
+  Ce modèle stylisé est une première étape, pas un personnage photoréaliste.
+- Le temple reçoit une texture de calcaire procédurale (albédo, normale,
+  rugosité, 1024²), des blocs chanfreinés, des dalles, des reliefs,
+  des pierres et de la végétation, ainsi que des flammes animées.
+- Les matériaux et les petits décors s'adaptent au réglage de qualité.
+  Les textures VRAM sont importées en S3TC/BPTC et ETC2/ASTC. Les trois
+  exports conservent leurs réglages dédiés.
+- Les scripts Blender et Python dans `tools/` permettent de régénérer les
+  nouveaux fichiers. Ils ne sont pas nécessaires pour jouer ni pour compiler.
+- Captures : sept images du jeu, dont une vue rapprochée du personnage,
+  et trois aperçus mono de la galerie PC VR, tous rendus par Godot en
+  1920 × 1080. Les images du casque et les performances réelles restent
+  à valider sur matériel.
+- GitHub Actions : quatre jobs indépendants, artifacts suffixés `_v6`.

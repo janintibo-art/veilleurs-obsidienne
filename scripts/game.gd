@@ -12,11 +12,14 @@ const SYMBOLS := ["LUNE", "OEIL", "SOLEIL"]
 const SOLUTION := [2, 0, 1]
 const SETTINGS_FILE := "user://settings.cfg"
 const VR_STAGE = preload("res://scripts/vr_stage.gd")
+const CHARACTER_VISUAL = preload("res://scripts/character_visual.gd")
+const STONE_ALBEDO = preload("res://assets/materials/limestone_albedo.png")
+const STONE_NORMAL = preload("res://assets/materials/limestone_normal.png")
+const STONE_ROUGHNESS = preload("res://assets/materials/limestone_roughness.png")
 
 var player: CharacterBody3D
 var figure: Node3D
-var legs: Array[Node3D] = []
-var arms: Array[Node3D] = []
+var character_visual: CHARACTER_VISUAL
 var camera: Camera3D
 var environment: WorldEnvironment
 var sun: DirectionalLight3D
@@ -68,9 +71,12 @@ var touch_btn: Button
 var fullscreen_btn: Button
 var shine: StandardMaterial3D
 var glyph_active: StandardMaterial3D
-var stone: ShaderMaterial
-var stone_dark: ShaderMaterial
-var sand: ShaderMaterial
+var stone: StandardMaterial3D
+var stone_dark: StandardMaterial3D
+var sand: StandardMaterial3D
+var chamfer_mesh: ArrayMesh
+var torch_flames: Array[MeshInstance3D] = []
+var fine_decor: Node3D
 var brass: StandardMaterial3D
 var obsidian: StandardMaterial3D
 var teal: StandardMaterial3D
@@ -153,43 +159,106 @@ func _material(color: Color, rough := 0.75, metal := 0.0, emission := Color.BLAC
 		m.emission_energy_multiplier = energy
 	return m
 
-func _stone_material(base: Color, scale: float) -> ShaderMaterial:
-	var shader := Shader.new()
-	shader.code = """
-shader_type spatial;
-render_mode diffuse_burley;
-uniform vec4 base_color : source_color;
-uniform float detail_scale = 3.0;
-varying vec3 world_pos;
-float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1,311.7,74.7)))*43758.5453); }
-float noise(vec3 p) {
-	vec3 i = floor(p); vec3 f = fract(p); f = f*f*(3.0-2.0*f);
-	return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
-}
-void vertex() { world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-void fragment() {
-	vec3 p = world_pos * detail_scale;
-	float n = noise(p)*0.43 + noise(p*3.1)*0.29 + noise(p*12.7)*0.18 + noise(p*35.8)*0.10;
-	float vein = smoothstep(0.66, 0.76, noise(p*0.8+vec3(noise(p*2.0)*2.1)));
-	ALBEDO = base_color.rgb * (0.53 + n*0.85) + vec3(0.045,0.041,0.029)*vein;
-	ROUGHNESS = 0.72 + n*0.25;
-}
-"""
-	var m := ShaderMaterial.new()
-	m.shader = shader
-	m.set_shader_parameter("base_color", base)
-	m.set_shader_parameter("detail_scale", scale)
-	return m
+func _stone_material(base: Color, detail: float) -> StandardMaterial3D:
+	# Original offline-authored PBR maps. Triplanar world-space projection
+	# gives stone consistent grain on each face, at PC and phone resolutions.
+	var material := StandardMaterial3D.new()
+	material.albedo_color = base
+	material.albedo_texture = STONE_ALBEDO
+	material.roughness = 0.92
+	material.roughness_texture = STONE_ROUGHNESS
+	material.normal_enabled = true
+	material.normal_texture = STONE_NORMAL
+	material.normal_scale = 0.52
+	material.uv1_triplanar = true
+	material.uv1_world_triplanar = true
+	material.uv1_triplanar_sharpness = 4.0
+	material.uv1_scale = Vector3.ONE * (detail*0.30)
+	return material
+
+func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, normal: Vector3) -> void:
+	# Godot's front face is clockwise. Explicit normals give crisp chamfers.
+	var points: Array[Vector3] = [a,b,c]
+	if (b-a).cross(c-a).dot(normal) > 0.0:
+		points = [a,c,b]
+	for v in points:
+		st.set_normal(normal)
+		var av := normal.abs()
+		if av.x >= av.y and av.x >= av.z:
+			st.set_uv(Vector2(v.z+0.5,v.y+0.5))
+		elif av.y >= av.z:
+			st.set_uv(Vector2(v.x+0.5,v.z+0.5))
+		else:
+			st.set_uv(Vector2(v.x+0.5,v.y+0.5))
+		st.add_vertex(v)
+
+func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3) -> void:
+	_tri(st,a,b,c,normal)
+	_tri(st,a,c,d,normal)
+
+func _chamfered_block() -> ArrayMesh:
+	# One shared mesh for small/medium blocks: 6 faces, 12 bevels and 8 corners.
+	# Scale it per instance while the simple collision boxes stay unchanged.
+	const OUT := 0.5
+	const IN := 0.46
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for axis in range(3):
+		var b_axis := (axis+1)%3
+		var c_axis := (axis+2)%3
+		for sign_value in [-1.0,1.0]:
+			var n := Vector3.ZERO
+			n[axis] = sign_value
+			var a := Vector3.ZERO
+			a[axis]=sign_value*OUT
+			a[b_axis]=-IN
+			a[c_axis]=-IN
+			var b := a
+			b[b_axis]=IN
+			var c := b
+			c[c_axis]=IN
+			var d := a
+			d[c_axis]=IN
+			_quad(st,a,b,c,d,n)
+	for ax in range(3):
+		for bx in range(ax+1,3):
+			var cx := 3-ax-bx
+			for sa in [-1.0,1.0]:
+				for sb in [-1.0,1.0]:
+					var normal := Vector3.ZERO
+					normal[ax]=sa
+					normal[bx]=sb
+					var a := Vector3.ZERO
+					a[ax]=sa*OUT
+					a[bx]=sb*IN
+					a[cx]=-IN
+					var b := a
+					b[ax]=sa*IN
+					b[bx]=sb*OUT
+					var c := b
+					c[cx]=IN
+					var d := a
+					d[cx]=IN
+					_quad(st,a,b,c,d,normal.normalized())
+	for sx in [-1.0,1.0]:
+		for sy in [-1.0,1.0]:
+			for sz in [-1.0,1.0]:
+				var normal := Vector3(sx,sy,sz).normalized()
+				_tri(st,Vector3(sx*OUT,sy*IN,sz*IN),Vector3(sx*IN,sy*OUT,sz*IN),Vector3(sx*IN,sy*IN,sz*OUT),normal)
+	st.generate_tangents()
+	st.index()
+	return st.commit()
 
 func _make_materials() -> void:
-	stone = _stone_material(Color("#827766"), 2.8)
-	stone_dark = _stone_material(Color("#34433f"), 3.7)
-	sand = _stone_material(Color("#ad9473"), 5.2)
+	stone = _stone_material(Color("#a1967f"), 2.8)
+	stone_dark = _stone_material(Color("#59665d"), 3.7)
+	sand = _stone_material(Color("#bdab88"), 5.2)
+	chamfer_mesh = _chamfered_block()
 	brass = _material(Color("#a78242"), 0.38, 0.74)
 	obsidian = _material(Color("#243138"), 0.25, 0.45)
 	teal = _material(Color("#226d72"), 0.4, 0.44)
 	wood = _material(Color("#503d2c"), 0.86)
-	shine = _material(Color("#f4bc67"), 0.3, 0.2, Color("#f9a943"), 1.25)
+	shine = _material(Color("#e49431"), 0.4, 0.06, Color("#ff991f"), 0.85)
 	glyph_active = _material(Color("#8bf4d1"), 0.28, 0.3, Color("#5affc7"), 1.25)
 
 func _make_environment() -> void:
@@ -221,9 +290,16 @@ func _make_environment() -> void:
 
 func _box(parent: Node3D, loc: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mi.mesh = mesh
+	# Bevel only medium-sized objects: large wall panels keep flat seams
+	# and very thin inlays don't need extra geometry.
+	var use_chamfer := is_instance_valid(chamfer_mesh) and minf(size.x,minf(size.y,size.z)) >= 0.075 and maxf(size.x,maxf(size.y,size.z)) <= 9.0
+	if use_chamfer:
+		mi.mesh = chamfer_mesh
+		mi.scale = size
+	else:
+		var mesh := BoxMesh.new()
+		mesh.size = size
+		mi.mesh = mesh
 	mi.material_override = mat
 	parent.add_child(mi)
 	mi.position = loc
@@ -291,8 +367,11 @@ func _platform(x1: float, x2: float, top: float = 0.0, depth: float = 4.4) -> vo
 	for i in range(count):
 		var tile_width := width / count
 		var x := x1 + (i+0.5)*tile_width
-		_box(self, Vector3(x, top-0.09, 0), Vector3(tile_width-0.022, 0.18, depth-0.03), stone)
-		_box(self, Vector3(x, top-0.35, 2.22), Vector3(tile_width-0.06, 0.19, 0.15), brass)
+		var tile_depth := depth/2.0
+		for row in range(2):
+			var z := -depth/2.0+(float(row)+0.5)*tile_depth
+			_box(self, Vector3(x,top-0.09,z),Vector3(tile_width-0.025,0.18,tile_depth-0.025),stone)
+		_box(self, Vector3(x, top-0.35, depth/2.0+0.02), Vector3(tile_width-0.06, 0.19, 0.15), brass)
 	for i in range(int(width/1.8)):
 		var x := x1+0.8+i*1.8
 		_box(self, Vector3(x, top-1.6, 2.28), Vector3(1.0, 1.4, 0.55), stone)
@@ -311,7 +390,12 @@ func _column(x: float, z: float, h: float, parent: Node3D = self) -> void:
 func _torch(x: float, z: float, height: float) -> void:
 	_box(self,Vector3(x,height-0.45,z),Vector3(0.16,0.9,0.17),brass)
 	_cylinder(self,Vector3(x,height,z),0.24,0.11,0.32,obsidian,10)
-	_sphere(self,Vector3(x,height+0.26,z),Vector3(0.28,0.64,0.29),shine)
+	var flame := _sphere(self,Vector3(x,height+0.23,z),Vector3(0.24,0.56,0.25),shine)
+	torch_flames.append(flame)
+	# A second smaller luminous core gives an organic torch silhouette.
+	var core := _material(Color("#ffe7a4"),0.6,0.0,Color("#ffce69"),1.15)
+	_sphere(flame,Vector3(0,0.02,0.02),Vector3(0.56,0.63,0.56),core)
+	_cylinder(self,Vector3(x,height-0.18,z),0.17,0.15,0.09,brass,18)
 	var l := OmniLight3D.new()
 	l.position = Vector3(x,height+0.35,z+0.3)
 	l.light_color = Color("#ffbb65")
@@ -401,8 +485,14 @@ func _make_level() -> void:
 	_box(self,Vector3(2.5,0.23,-1.45),Vector3(1.55,0.46,1.1),stone_dark)
 	_box(self,Vector3(2.5,0.69,-1.45),Vector3(0.92,0.59,0.82),stone)
 	_box(self,Vector3(2.5,1.05,-1.45),Vector3(1.22,0.12,1.06),brass)
-	crystal = _sphere(self,Vector3(2.5,1.57,-1.45),Vector3(0.42,0.75,0.42),glyph_active)
+	var crystal_mat := _material(Color("#176d79"),0.17,0.34,Color("#4de9c6"),0.65)
+	crystal = _cylinder(self,Vector3(2.5,1.57,-1.45),0.02,0.21,0.44,crystal_mat,6)
+	_cylinder(crystal,Vector3(0,-0.33,0),0.21,0.012,0.22,crystal_mat,6)
 	_torus(self,Vector3(2.5,1.46,-1.45),0.62,0.026,brass)
+	_torus(self,Vector3(2.5,1.46,-1.47),0.68,0.018,stone)
+	for i in range(8):
+		var angle := TAU*i/8.0
+		_sphere(self,Vector3(2.5+cos(angle)*0.63,1.46+sin(angle)*0.63,-1.40),Vector3(0.08,0.08,0.06),brass)
 	_label3d("RELIQUE",Vector3(2.5,2.33,-1.40),Color("#8bf4d1"),36)
 	# Three individual pressure-rune stations.
 	for i in range(3):
@@ -452,6 +542,83 @@ func _make_level() -> void:
 	_torus(self,Vector3(45.1,2.15,-0.55),1.55,0.13,brass)
 	_torus(self,Vector3(45.1,2.15,-0.50),1.17,0.045,glyph_active)
 	_sphere(self,Vector3(45.1,2.15,-0.47),Vector3(0.86,0.86,0.86),teal)
+	_add_masonry_detail()
+
+func _add_masonry_detail() -> void:
+	fine_decor = Node3D.new()
+	fine_decor.name = "TempleDetail"
+	add_child(fine_decor)
+	# Historic-looking original relief panels and alternating geometric inlays.
+	# Every one is behind the playable plane and has no collision.
+	for i in range(5):
+		var x: float = [-4.0,7.0,18.0,32.0,43.0][i]
+		_box(self,Vector3(x,2.65,-6.91),Vector3(1.92,1.94,0.20),stone)
+		_box(self,Vector3(x,2.65,-6.78),Vector3(1.67,1.68,0.12),obsidian)
+		_torus(self,Vector3(x,2.66,-6.70),0.70,0.025,brass)
+		_torus(self,Vector3(x,2.66,-6.67),0.52,0.02,stone)
+		_rune(self,Vector3(x,2.66,-6.62),i%3,brass,0.31)
+		for j in range(8):
+			var a := TAU*j/8.0
+			var stud := _box(self,Vector3(x+cos(a)*0.61,2.66+sin(a)*0.61,-6.61),Vector3(0.07,0.07,0.045),brass)
+			stud.rotation.z=a+PI/4
+		for h in [1.73,3.55]:
+			_box(self,Vector3(x,h,-6.77),Vector3(2.08,0.14,0.29),stone_dark)
+	for i in range(13):
+		var x := -7.0+4.45*i
+		_box(self,Vector3(x,3.85,-6.79),Vector3(0.70,0.13,0.22),stone)
+		var ornament := _box(self,Vector3(x,3.66,-6.74),Vector3(0.24,0.24,0.17),brass)
+		ornament.rotation.z = PI/4
+	# Chipped blocks and clusters beside—not on—the playable center line.
+	var local_rng := RandomNumberGenerator.new()
+	local_rng.seed=60912
+	for i in range(29):
+		var x := local_rng.randf_range(-7.6,47.0)
+		if (x > 7.7 and x < 10.5) or (x > 20.6 and x < 28.5): continue
+		var sz := local_rng.randf_range(0.13,0.33)
+		var rubble := MeshInstance3D.new()
+		var rock := SphereMesh.new()
+		rock.radial_segments=7
+		rock.rings=4
+		rock.radius=0.5
+		rock.height=1.0
+		rubble.mesh=rock
+		rubble.material_override=stone if i%3==0 else stone_dark
+		fine_decor.add_child(rubble)
+		rubble.position=Vector3(x,sz*0.24,-1.8-local_rng.randf_range(0.0,0.2))
+		rubble.scale=Vector3(sz*1.6,sz*0.75,sz*1.1)
+		rubble.rotation=Vector3(local_rng.randf_range(-0.2,0.2),local_rng.randf_range(-PI,PI),local_rng.randf_range(-0.3,0.3))
+	# A compact instanced set of roots/leaves adds age and colour.
+	var leaf_mat := _material(Color("#46634b"),0.90)
+	var stem_mat := _material(Color("#4b4132"),0.92)
+	var leaf_mesh := SphereMesh.new()
+	leaf_mesh.radial_segments=6
+	leaf_mesh.rings=4
+	leaf_mesh.radius=0.5
+	leaf_mesh.height=1.0
+	var leaves := MultiMesh.new()
+	leaves.transform_format=MultiMesh.TRANSFORM_3D
+	leaves.mesh=leaf_mesh
+	leaves.instance_count=48
+	var leaf_batch := MultiMeshInstance3D.new()
+	leaf_batch.multimesh=leaves
+	leaf_batch.material_override=leaf_mat
+	leaf_batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fine_decor.add_child(leaf_batch)
+	var idx:=0
+	for i in range(4):
+		var x: float = [-5.7,9.3,30.2,45.9][i]
+		var point:=Vector3(x,4.95,-5.1)
+		for j in range(6):
+			var next_point:=point+Vector3(sin(float(j)*1.7+float(i))*0.16,-0.35,0.015)
+			var direction:=next_point-point
+			var rod:=_cylinder(fine_decor,(point+next_point)*0.5,0.026,0.034,direction.length(),stem_mat,6)
+			rod.quaternion=Quaternion(Vector3.UP,direction.normalized())
+			for side in [-1,1]:
+				var leaf_pos:=next_point+Vector3(side*0.10,-0.02,0.07)
+				var basis:=Basis.from_euler(Vector3(0.5,0.3*side,side*0.6)).scaled(Vector3(0.10,0.22,0.035))
+				leaves.set_instance_transform(idx,Transform3D(basis,leaf_pos))
+				idx+=1
+			point=next_point
 
 func _make_player() -> void:
 	player = CharacterBody3D.new()
@@ -466,43 +633,21 @@ func _make_player() -> void:
 	add_child(player)
 	figure = Node3D.new()
 	player.add_child(figure)
-	var jacket := _material(Color("#36545b"),0.84)
-	var trousers := _material(Color("#393d38"),0.9)
-	var leather := _material(Color("#543a25"),0.8)
-	var skin := _material(Color("#d4a681"),0.68)
-	var hair := _material(Color("#38281f"),0.78)
-	_sphere(figure,Vector3(0,1.13,0),Vector3(0.5,0.63,0.35),jacket)
-	_box(figure,Vector3(0,0.83,0),Vector3(0.38,0.16,0.31),leather)
-	_sphere(figure,Vector3(0,1.64,0),Vector3(0.3,0.36,0.29),skin)
-	_sphere(figure,Vector3(-0.02,1.75,-0.025),Vector3(0.32,0.23,0.32),hair)
-	_sphere(figure,Vector3(-0.14,1.52,-0.07),Vector3(0.16,0.4,0.17),hair)
-	_sphere(figure,Vector3(-0.11,1.17,-0.26),Vector3(0.42,0.61,0.22),leather)
-	_box(figure,Vector3(0,1.18,0.19),Vector3(0.14,0.18,0.07),brass)
-	for s in [-1,1]:
-		var leg := Node3D.new()
-		figure.add_child(leg)
-		leg.position = Vector3(s*0.13,0.87,0)
-		_cylinder(leg,Vector3(0,-0.29,0),0.106,0.089,0.57,trousers,10)
-		_box(leg,Vector3(0,-0.68,0.05),Vector3(0.2,0.25,0.32),leather)
-		legs.append(leg)
-		var arm := Node3D.new()
-		figure.add_child(arm)
-		arm.position = Vector3(s*0.27,1.38,0)
-		_cylinder(arm,Vector3(0,-0.23,0),0.086,0.066,0.44,jacket,10)
-		_sphere(arm,Vector3(0,-0.49,0),Vector3(0.13,0.18,0.14),skin)
-		arms.append(arm)
+	character_visual = CHARACTER_VISUAL.new()
+	character_visual.name = "InesVisual"
+	figure.add_child(character_visual)
 	key_light = OmniLight3D.new()
 	key_light.position = Vector3(0,2.5,2.0)
 	key_light.light_color = Color("#ffdfb4")
 	key_light.omni_range = 4.8
 	key_light.light_energy = 0.7
 	player.add_child(key_light)
-	figure.rotation.y = PI/2
+	figure.rotation.y = PI*0.40
 
 func _make_camera() -> void:
 	camera = Camera3D.new()
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 7.8
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	camera.fov = 34.0
 	camera.position = Vector3(0,3.7,13.3)
 	camera.rotation_degrees = Vector3(-7,0,0)
 	camera.current = true
@@ -694,6 +839,11 @@ func _save_settings() -> void:
 	cfg.save(SETTINGS_FILE)
 
 func _apply_quality() -> void:
+	for material in [stone,stone_dark,sand]:
+		material.normal_enabled = quality > 0
+		material.roughness_texture = STONE_ROUGHNESS if quality > 0 else null
+	if is_instance_valid(fine_decor):
+		fine_decor.visible = quality > 0
 	if OS.has_feature("mobile"):
 		get_viewport().scaling_3d_scale = [0.7,0.85,1.0][quality]
 	else:
@@ -878,9 +1028,13 @@ func _respawn() -> void:
 func _physics_process(delta: float) -> void:
 	elapsed += delta
 	if is_instance_valid(crystal):
-		crystal.position.y = 1.57+sin(elapsed*2.2)*0.13
+		crystal.position.y = 1.57+sin(elapsed*2.2)*0.075
+		crystal.rotation.y += delta*0.42
 	for i in range(torch_lights.size()):
 		torch_lights[i].light_energy = 1.2+sin(elapsed*4.3+i*1.4)*0.16
+		if i < torch_flames.size():
+			torch_flames[i].scale.y = 0.56+sin(elapsed*7.1+i)*0.075
+			torch_flames[i].rotation.z = sin(elapsed*5.2+i)*0.10
 	var xr_input := {"move":0.0, "jump":false, "interact":false, "echo":false, "pause":false}
 	if is_instance_valid(vr_stage):
 		xr_input = vr_stage.poll_input()
@@ -888,6 +1042,7 @@ func _physics_process(delta: float) -> void:
 		_start_game()
 		return
 	if state != "playing":
+		character_visual.animate(0.0,0.0,true,delta)
 		if is_instance_valid(vr_stage):
 			if xr_input["jump"]:
 				_continue_game()
@@ -925,11 +1080,8 @@ func _physics_process(delta: float) -> void:
 	if player.position.x > 37.2 and player.position.x < 39.9 and player.is_on_floor():
 		checkpoint = Vector3(37.5,0.08,0)
 	if absf(move) > 0.05: facing = signf(move)
-	figure.rotation.y = lerp_angle(figure.rotation.y,PI/2*facing,delta*13.0)
-	var stride := sin(elapsed*11.0)*0.58*absf(move) if player.is_on_floor() else 0.25
-	for i in range(2):
-		legs[i].rotation.x = stride*(1 if i == 0 else -1)
-		arms[i].rotation.x = -stride*(1 if i == 0 else -1)*0.8
+	figure.rotation.y = lerp_angle(figure.rotation.y,PI*0.40*facing,delta*13.0)
+	character_visual.animate(player.velocity.x,player.velocity.y,player.is_on_floor(),delta)
 	if bridge_open: bridge.position.y = move_toward(bridge.position.y,0.0,delta*2.2)
 	if door_open: gate.position.y = move_toward(gate.position.y,4.7,delta*2.8)
 	for i in range(hazards.size()):
@@ -953,6 +1105,7 @@ func _run_self_test() -> void:
 	# Runs after scene initialization in CI. A real device test is still required.
 	_start_game()
 	assert(state == "playing")
+	assert(character_visual.valid_rig)
 	# Let the capsule settle, verify floor, movement, and a real physics jump.
 	for frame in range(12): await get_tree().physics_frame
 	assert(player.is_on_floor())
@@ -961,6 +1114,7 @@ func _run_self_test() -> void:
 	for frame in range(18): await get_tree().physics_frame
 	Input.action_release("move_right")
 	assert(player.position.x > initial_x + 0.6)
+	assert(character_visual.locomotion > 0.1 and character_visual.phase > 0.0)
 	# Exercise the exact touch jump path, not only the keyboard mapping.
 	_touch_press("jump",true)
 	for frame in range(13): await get_tree().physics_frame
@@ -1031,6 +1185,7 @@ func _capture_screenshots() -> void:
 	bridge.position.y = 0.0
 	_update_hud()
 	_capture_position(23.3)
+	character_visual.capture_pose(true)
 	_context()
 	if await _capture_frame(output, "04_passerelle.png"): count += 1
 	_capture_position(30.7)
@@ -1044,13 +1199,26 @@ func _capture_screenshots() -> void:
 	_capture_position(43.2)
 	_context()
 	if await _capture_frame(output, "06_observatoire.png"): count += 1
-	print("SCREENSHOTS_SAVED: %d/6" % count)
-	get_tree().quit(0 if count == 6 else 1)
+	# Real in-engine portrait, same GLB used while playing.
+	_capture_position(0.8)
+	hud.hide()
+	figure.rotation.y = 0.64
+	character_visual.capture_pose(false)
+	camera.position = Vector3(1.2,1.18,3.55)
+	camera.rotation_degrees = Vector3(-3.0,0,0)
+	camera.fov = 36.0
+	crystal.show()
+	for child in get_children():
+		if child is Label3D and child.text == "RELIQUE": child.hide()
+	if await _capture_frame(output,"10_ines_detail.png"): count += 1
+	print("SCREENSHOTS_SAVED: %d/7" % count)
+	get_tree().quit(0 if count == 7 else 1)
 
 func _capture_position(x: float, y: float = 0.08) -> void:
 	player.position = Vector3(x,y,0)
 	player.velocity = Vector3.ZERO
-	figure.rotation.y = PI/2
+	figure.rotation.y = PI*0.40
+	if is_instance_valid(character_visual): character_visual.capture_pose(false)
 	camera.position.x = clampf(x+1.9,-3.3,44.0)
 	camera.position.y = 3.65 + maxf(y,0)*0.25
 

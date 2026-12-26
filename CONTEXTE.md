@@ -60,3 +60,12 @@ repositionnement confortable avec fondu. Le rendu et le confort doivent être
 testés en vrai casque avant de développer des mécaniques gestuelles.
 Les prochaines versions amélioreront modèles 3D, textures, animation et
 architecture, avec captures réelles depuis le moteur à chaque modification.
+
+
+## V6 - Première passe graphique du prototype
+Inès possède un modèle articulé original, des accessoires et des animations
+procédurales de déplacement. Calcaire texturé, dalles, reliefs, feu et
+végétation donnent plus de matière au temple. Le rendu reste stylisé.
+Continuer ensuite avec un vrai système d'accrochage, des animations plus
+naturelles, des salles moins répétitives et des énigmes intégrées au décor.
+Les performances et les exports sur les appareils réels sont à vérifier.
