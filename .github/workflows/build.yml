@@ -1,4 +1,4 @@
-name: Compiler V9 - Windows, Android, PC VR et captures
+name: Compiler V10 - Windows, Android, PC VR et captures
 on:
   push:
     branches: [main]
@@ -85,6 +85,7 @@ jobs:
           godot --headless --editor --import --path . --quit 2>&1 | tee /tmp/import.log
           godot --headless --rendering-method gl_compatibility --path . --max-fps 60 --quit-after 3500 -- --self-test 2>&1 | tee /tmp/scenario.log
           grep -q "SELF_TEST_OK" /tmp/scenario.log
+          grep -q "ART_SELF_TEST_OK" /tmp/scenario.log
           godot --headless --rendering-method gl_compatibility --path . --quit-after 600 -- --vr-self-test 2>&1 | tee /tmp/vrtest.log
           grep -q "VR_SELF_TEST_OK" /tmp/vrtest.log
           godot --headless --rendering-method gl_compatibility --path . --max-fps 60 --quit-after 1000 -- --save-self-test 2>&1 | tee /tmp/savetest.log
@@ -102,7 +103,7 @@ jobs:
         if: matrix.target == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Veilleurs_Obsidienne_Windows_v9
+          name: Veilleurs_Obsidienne_Windows_v10
           path: build/windows/
           if-no-files-found: error
       - name: Générer l’APK Android de test
@@ -118,7 +119,7 @@ jobs:
         if: matrix.target == 'Android'
         uses: actions/upload-artifact@v4
         with:
-          name: Veilleurs_Obsidienne_Android_v9
+          name: Veilleurs_Obsidienne_Android_v10
           path: build/android/VeilleursObsidienne.apk
           if-no-files-found: error
 
@@ -134,7 +135,7 @@ jobs:
         if: matrix.target == 'PCVR'
         uses: actions/upload-artifact@v4
         with:
-          name: Veilleurs_Obsidienne_PC_VR_v9
+          name: Veilleurs_Obsidienne_PC_VR_v10
           path: build/pcvr/
           if-no-files-found: error
 
@@ -162,6 +163,6 @@ jobs:
         if: matrix.target == 'Captures'
         uses: actions/upload-artifact@v4
         with:
-          name: Veilleurs_Obsidienne_Captures_v9
+          name: Veilleurs_Obsidienne_Captures_v10
           path: build/captures/*.png
           if-no-files-found: error

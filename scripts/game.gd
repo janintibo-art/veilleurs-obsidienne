@@ -23,6 +23,7 @@ const VR_STAGE = preload("res://scripts/vr_stage.gd")
 const CHARACTER_VISUAL = preload("res://scripts/character_visual.gd")
 const OPTICS = preload("res://scripts/optics_puzzle.gd")
 const CAVERN = preload("res://scripts/reservoir_puzzle.gd")
+const ART = preload("res://scripts/environment_art.gd")
 const PROGRESS = preload("res://scripts/progress_store.gd")
 const STONE_ALBEDO = preload("res://assets/materials/limestone_albedo.png")
 const STONE_NORMAL = preload("res://assets/materials/limestone_normal.png")
@@ -137,6 +138,9 @@ var teal: StandardMaterial3D
 var wood: StandardMaterial3D
 var rng := RandomNumberGenerator.new()
 var vr_stage: VR_STAGE
+var art: ART
+var floor_variants: Array[StandardMaterial3D] = []
+var pbr_materials: Array[StandardMaterial3D] = []
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -234,11 +238,12 @@ func _stone_material(base: Color, detail: float) -> StandardMaterial3D:
 	material.roughness_texture = STONE_ROUGHNESS
 	material.normal_enabled = true
 	material.normal_texture = STONE_NORMAL
-	material.normal_scale = 0.52
+	material.normal_scale = 0.82
 	material.uv1_triplanar = true
 	material.uv1_world_triplanar = true
 	material.uv1_triplanar_sharpness = 4.0
 	material.uv1_scale = Vector3.ONE * (detail*0.30)
+	pbr_materials.append(material)
 	return material
 
 func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, normal: Vector3) -> void:
@@ -315,16 +320,31 @@ func _chamfered_block() -> ArrayMesh:
 	return st.commit()
 
 func _make_materials() -> void:
-	stone = _stone_material(Color("#a1967f"), 2.8)
+	stone = _stone_material(Color("#a3977f"), 2.8)
+	for tint in ["#a3977f","#8e8978","#ac9f85","#938877","#999582"]:
+		floor_variants.append(_stone_material(Color(tint),2.8))
 	stone_dark = _stone_material(Color("#59665d"), 3.7)
 	sand = _stone_material(Color("#bdab88"), 5.2)
 	chamfer_mesh = _chamfered_block()
-	brass = _material(Color("#a78242"), 0.38, 0.74)
+	brass = _material(Color("#b69658"), 0.48, 0.70)
+	_textured_material(brass,"bronze",2.0,0.42)
 	obsidian = _material(Color("#243138"), 0.25, 0.45)
 	teal = _material(Color("#226d72"), 0.4, 0.44)
-	wood = _material(Color("#503d2c"), 0.86)
+	wood = _material(Color("#80603d"), 0.82)
+	_textured_material(wood,"wood",1.3,0.52)
 	shine = _material(Color("#e49431"), 0.4, 0.06, Color("#ff991f"), 0.85)
 	glyph_active = _material(Color("#8bf4d1"), 0.28, 0.3, Color("#5affc7"), 1.25)
+
+func _textured_material(m: StandardMaterial3D, kind: String, tiling: float, bump: float) -> void:
+	m.albedo_texture=load("res://assets/materials/"+kind+"_albedo.png")
+	m.normal_texture=load("res://assets/materials/"+kind+"_normal.png")
+	m.roughness_texture=load("res://assets/materials/"+kind+"_roughness.png")
+	m.normal_enabled=true
+	m.normal_scale=bump
+	m.uv1_triplanar=true
+	m.uv1_world_triplanar=true
+	m.uv1_scale=Vector3.ONE*tiling
+	pbr_materials.append(m)
 
 func _make_environment() -> void:
 	environment = WorldEnvironment.new()
@@ -332,25 +352,27 @@ func _make_environment() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("#111c23")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#a3b2bb")
-	env.ambient_light_energy = 0.35
+	env.ambient_light_color = Color("#a6bac9")
+	env.ambient_light_energy = 0.43
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 0.95
 	env.fog_enabled = true
-	env.fog_light_color = Color("#344551")
-	env.fog_density = 0.008
+	env.fog_light_color = Color("#324752")
+	env.fog_density = 0.021
 	environment.environment = env
 	add_child(environment)
 	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-35, -34, -12)
+	sun.rotation_degrees = Vector3(-47, -38, -7)
 	sun.light_color = Color("#ffdeae")
-	sun.light_energy = 0.72
+	sun.light_energy = 0.53
 	sun.shadow_enabled = true
+	sun.shadow_blur = 2.0
+	sun.directional_shadow_max_distance = 36.0
 	add_child(sun)
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-25, 155, 15)
 	fill.light_color = Color("#76c9ce")
-	fill.light_energy = 0.28
+	fill.light_energy = 0.32
 	add_child(fill)
 
 func _box(parent: Node3D, loc: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
@@ -435,7 +457,7 @@ func _platform(x1: float, x2: float, top: float = 0.0, depth: float = 4.4) -> vo
 		var tile_depth := depth/2.0
 		for row in range(2):
 			var z := -depth/2.0+(float(row)+0.5)*tile_depth
-			_box(self, Vector3(x,top-0.09,z),Vector3(tile_width-0.025,0.18,tile_depth-0.025),stone)
+			_box(self, Vector3(x,top-0.09,z),Vector3(tile_width-0.025,0.18,tile_depth-0.025),floor_variants[posmod(i*7+row*3+int(x1),floor_variants.size())])
 		_box(self, Vector3(x, top-0.35, depth/2.0+0.02), Vector3(tile_width-0.06, 0.19, 0.15), brass)
 	for i in range(int(width/1.8)):
 		var x := x1+0.8+i*1.8
@@ -621,6 +643,10 @@ func _make_level() -> void:
 	cavern.name = "CiterneDesVeilleurs"
 	add_child(cavern)
 	cavern.setup(self)
+	art = ART.new()
+	art.name = "EnvironmentArtV10"
+	add_child(art)
+	art.setup(self,cavern)
 
 func _register_ledge(x: float, y: float, inward: float) -> void:
 	ledges.append(Vector3(x,y,inward))
@@ -1088,15 +1114,15 @@ func _save_settings() -> void:
 	cfg.save(SETTINGS_FILE)
 
 func _apply_quality() -> void:
-	for material in [stone,stone_dark,sand]:
-		material.normal_enabled = quality > 0
-		material.roughness_texture = STONE_ROUGHNESS if quality > 0 else null
+	for material in pbr_materials:
+		material.normal_enabled = quality>0 and material.normal_texture!=null
+	# All material maps stay assigned so switching back to Ultra is lossless.
 	if is_instance_valid(fine_decor):
 		fine_decor.visible = quality > 0
-	if is_instance_valid(optics):
-		for material in [optics.frame_mat,optics.dark_mat,cavern.rock,cavern.dark_rock]:
-			material.normal_enabled = quality>0
-			material.roughness_texture = STONE_ROUGHNESS if quality>0 else null
+	if is_instance_valid(art):
+		art.quality_changed(quality)
+	if is_instance_valid(cavern):
+		cavern.water_mat.set_shader_parameter("detail",1.0 if quality>0 else 0.0)
 	if OS.has_feature("mobile"):
 		get_viewport().scaling_3d_scale = [0.7,0.85,1.0][quality]
 	else:
@@ -1107,6 +1133,9 @@ func _apply_quality() -> void:
 		environment.environment.glow_enabled = quality > 0
 		environment.environment.ssao_enabled = quality == 2 and renderer == "forward_plus"
 		environment.environment.ssil_enabled = quality == 2 and renderer == "forward_plus"
+		environment.environment.ssao_radius = 1.2
+		environment.environment.ssao_intensity = 1.4
+		environment.environment.glow_intensity = 0.48
 	sun.shadow_enabled = quality > 0
 	if is_instance_valid(quality_btn):
 		_refresh_settings()
@@ -1785,6 +1814,20 @@ func _physics_process(delta: float) -> void:
 	if echo: _echo()
 
 func _run_self_test() -> void:
+	# Validate visual resource availability and quality changes without touching save.
+	assert(is_instance_valid(art.cave_shell) and art.cave_shell.mesh.get_surface_count()==1)
+	assert(cavern.wet_rock.normal_texture!=null and brass.roughness_texture!=null and wood.albedo_texture!=null)
+	var previous_quality:=quality
+	quality=0
+	_apply_quality()
+	assert(not art.cave_details.visible and not art.temple_details.visible and not cavern.wet_rock.normal_enabled)
+	quality=2
+	_apply_quality()
+	assert(art.cave_details.visible and art.temple_details.visible and cavern.wet_rock.normal_enabled)
+	assert(cavern.wet_rock.roughness_texture!=null)
+	quality=previous_quality
+	_apply_quality()
+	print("ART_SELF_TEST_OK: matériaux, relief, profils de qualité et coque de grotte")
 	# Runs after scene initialization in CI. A real device test is still required.
 	_start_game()
 	assert(state == "playing")
@@ -2280,6 +2323,8 @@ func _capture_vr_preview() -> void:
 		get_tree().quit(1)
 		return
 	set_physics_process(false)
+	quality=2
+	_apply_quality()
 	if not _start_pcvr(true):
 		get_tree().quit(1)
 		return

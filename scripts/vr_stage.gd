@@ -225,6 +225,8 @@ func _update_board() -> void:
 			board_help.text = "A ou X : nouvelle partie (confirmation)"
 		_:
 			board_mission.text = str(game.mission_label.text)
+			if bool(game.memory_taken) and not bool(game.cavern.solved):
+				board_mission.text += "  •  A %d/6 · B %d/6" % [game.cavern.amount_a,game.cavern.amount_b()]
 			if str(game.traversal) != "free" or bool(game.weight_attached):
 				board_context.text = str(game.context_label.text).replace("AGIR / E","X / GÂCHETTE").replace("SAUT","A").replace("◀ ▶","Stick G")
 			elif game.echo_panel.visible:

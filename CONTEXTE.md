@@ -100,3 +100,13 @@ copie de secours validée et confirmation avant nouvelle partie.
 Continuer ensuite par le lac souterrain, des scènes plus riches en géométrie
 originale et une passe sonore originale. L'objectif Ultra HD reste distinct
 du rendu logiciel de vérification et de l'optimisation Android/Quest.
+
+## V10 — Passe graphique originale
+Refonte visuelle sans changer les collisions ni le scénario V9. Matériaux
+PBR de calcaire fissuré, roche humide, bois et bronze patiné, coque de
+grotte sculptée et formations naturelles, eau animée, détails de maçonnerie
+et éclairage local. Les profils Performance, Équilibré et Ultra restent
+disponibles. L'indication des niveaux de bassins est lisible en PC VR.
+Prochaine passe souhaitable : améliorer davantage le modèle et les animations
+d'Inès, enrichir les ruines avec des assets 3D originaux et développer
+l'ambiance sonore. Valider fluidité et rendu sur PC, téléphone et casque.

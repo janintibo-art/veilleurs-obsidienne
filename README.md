@@ -1,4 +1,4 @@
-# Les Veilleurs d’Obsidienne — V9
+# Les Veilleurs d’Obsidienne — V10
 
 Jeu d’aventure et de plateforme cinématique 2,5D original. Godot 4.8, GDScript,
 géométrie et matériaux 3D construits pour ce projet, aucune ressource extraite
@@ -270,3 +270,37 @@ de la remise à zéro, récupération d'une copie après corruption du fichier.
 La CI rend 15 captures écran et 7 aperçus PC VR mono en Full HD (22 images).
 Les aperçus VR ne proviennent pas d'un casque. Les exécutables compilés et
 les performances sur matériel réel restent à vérifier après le push.
+
+## V10 — Refonte graphique : pierre, bronze, roche et eau
+
+Mise à jour visuelle, sans nouvel épisode : les déplacements, sauts,
+énigmes et fichiers de sauvegarde V9 sont conservés.
+
+- Douze textures PBR originales répétables (couleur, normales et rugosité)
+  de calcaire, roche humide, bronze patiné et bois : 1024² pour la pierre,
+  512² pour le métal et le bois. Générateur déterministe fourni dans tools/.
+  Les variations de dallage, microfissures et reflets sont intégrés aux
+  matériaux 3D, pas plaqués sur la capture.
+- La citerne utilise une coque rocheuse continue à relief sculpté, un plafond
+  irrégulier, des formations minérales et des concrétions reliées au décor.
+  Des vestiges architecturaux, lampes et conduites cuivrées ponctuent le lieu.
+- Surface d'eau animée en géométrie subdivisée, normales de vagues calculées
+  dans le shader, reflets spéculaires et effet de Fresnel. Pas de réflexion
+  miroir de la scène ni de simulation fluidodynamique ; les niveaux d'eau
+  suivent toujours les valeurs logiques du puzzle.
+- Le temple reçoit matériaux patinés, dalles nuancées, débris et frises en
+  relief, tandis que le nouvel éclairage ambiant, la brume de profondeur et
+  les éclairages locaux distinguent les plans de l'image.
+- Les profils de qualité restent disponibles. Performance masque les détails
+  secondaires, réduit la résolution 3D et désactive les normales PBR ;
+  la coque rocheuse et les éléments indispensables restent visibles.
+  Équilibré et Ultra activent les détails ; Ultra utilise les effets avancés
+  du moteur quand supportés. PC VR affiche les niveaux des deux bassins dans
+  son panneau d'instructions sans exiger de lire les étiquettes derrière lui.
+
+Tests : scénario V9 complet, sauvegarde / secours, aperçu OpenXR et
+basculement Performance / Ultra. Captures en jeu Full HD avec rendu logiciel
+OpenGL Compatibility ; les graphismes restent stylisés. La résolution
+Ultra HD du PC dépend de l'écran et du matériel, et n'est pas mesurée dans
+cet environnement. Seuls les rendus mono PC VR sont vérifiables ici.
+Les exports binaires et performances sur Samsung/RTX/Quest 3 restent à tester.
